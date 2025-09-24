@@ -17,37 +17,12 @@ class RULMetrics:
     @staticmethod
     def nasa_asymmetric_score(y_true: np.ndarray, y_pred: np.ndarray, 
                              s1: float = 10.0, s2: float = 13.0) -> float:
-        """
-        Calculate NASA's asymmetric scoring function
-        
-        This is the official scoring metric used in NASA C-MAPSS challenge.
-        Late predictions (predicted < actual) are penalized more heavily.
-        
-        Args:
-            y_true: True RUL values
-            y_pred: Predicted RUL values
-            s1: Parameter for late prediction penalty (default: 10)
-            s2: Parameter for early prediction penalty (default: 13)
-            
-        Returns:
-            NASA asymmetric score (lower is better)
-        """
         d = y_pred - y_true  # positive when prediction is early
         scores = np.where(d < 0, np.exp(-d/s1) - 1, np.exp(d/s2) - 1)
         return np.mean(scores)
     
     @staticmethod
     def prediction_bias_analysis(y_true: np.ndarray, y_pred: np.ndarray) -> Dict:
-        """
-        Analyze prediction bias (early vs late predictions)
-        
-        Args:
-            y_true: True RUL values
-            y_pred: Predicted RUL values
-            
-        Returns:
-            Dictionary with bias analysis results
-        """
         errors = y_pred - y_true
         
         early_predictions = errors > 0
@@ -66,17 +41,6 @@ class RULMetrics:
     @staticmethod
     def prognostic_horizon_analysis(y_true: np.ndarray, y_pred: np.ndarray, 
                                    tolerance: float = 0.1) -> Dict:
-        """
-        Analyze prognostic horizon - how far in advance accurate predictions can be made
-        
-        Args:
-            y_true: True RUL values
-            y_pred: Predicted RUL values
-            tolerance: Acceptable relative error tolerance
-            
-        Returns:
-            Dictionary with prognostic horizon analysis
-        """
         relative_errors = np.abs(y_pred - y_true) / (y_true + 1e-8)  # Add small epsilon to avoid division by zero
         accurate_predictions = relative_errors <= tolerance
         
@@ -104,17 +68,6 @@ class RULMetrics:
     @staticmethod
     def maintenance_decision_metrics(y_true: np.ndarray, y_pred: np.ndarray, 
                                    maintenance_threshold: float = 30.0) -> Dict:
-        """
-        Calculate metrics relevant for maintenance decision making
-        
-        Args:
-            y_true: True RUL values
-            y_pred: Predicted RUL values
-            maintenance_threshold: RUL threshold for maintenance decisions
-            
-        Returns:
-            Dictionary with maintenance decision metrics
-        """
         # True maintenance needs
         true_maintenance_needed = y_true <= maintenance_threshold
         pred_maintenance_needed = y_pred <= maintenance_threshold
@@ -145,24 +98,12 @@ class RULMetrics:
 
 
 class ComprehensiveEvaluator:
-    """Main evaluation class that provides comprehensive model assessment"""
     
     def __init__(self):
         self.rul_metrics = RULMetrics()
     
     def evaluate_model(self, y_true: np.ndarray, y_pred: np.ndarray, 
                       model_name: str = "Model") -> Dict:
-        """
-        Perform comprehensive model evaluation
-        
-        Args:
-            y_true: True RUL values
-            y_pred: Predicted RUL values
-            model_name: Name of the model being evaluated
-            
-        Returns:
-            Dictionary with all evaluation metrics
-        """
         # Basic regression metrics
         basic_metrics = {
             'RMSE': np.sqrt(mean_squared_error(y_true, y_pred)),
@@ -202,16 +143,6 @@ class ComprehensiveEvaluator:
     
     def compare_models(self, evaluations: List[Dict], 
                       primary_metric: str = 'nasa_score') -> pd.DataFrame:
-        """
-        Compare multiple model evaluations
-        
-        Args:
-            evaluations: List of evaluation dictionaries
-            primary_metric: Metric to use for primary ranking
-            
-        Returns:
-            DataFrame with model comparison
-        """
         comparison_data = []
         
         for eval_result in evaluations:
@@ -241,68 +172,48 @@ class ComprehensiveEvaluator:
         return comparison_df
     
     def generate_evaluation_summary(self, evaluation_results: Dict) -> str:
-        """
-        Generate human-readable evaluation summary
-        
-        Args:
-            evaluation_results: Results from evaluate_model
-            
-        Returns:
-            Formatted string summary
-        """
         basic = evaluation_results['basic_metrics']
         bias = evaluation_results['bias_analysis']
         horizon = evaluation_results['prognostic_horizon']
         maintenance = evaluation_results['maintenance_metrics']['maintenance_30']
         
         summary = f"""
-╔══════════════════════════════════════════════════════════════════════════════╗
-║                     MODEL EVALUATION SUMMARY                                ║
-║                   Model: {evaluation_results['model_name']:<30}                   ║
-╠══════════════════════════════════════════════════════════════════════════════╣
+                    MODEL EVALUATION SUMMARY                                ║                   
+                    Model: {evaluation_results['model_name']:<30}                   
 
-📊 BASIC PERFORMANCE METRICS
+ BASIC PERFORMANCE METRICS
    • RMSE: {basic['RMSE']:.2f} cycles
    • MAE: {basic['MAE']:.2f} cycles
    • R² Score: {basic['R2_Score']:.3f}
    • NASA Score: {evaluation_results['nasa_score']:.4f}
    • Mean Absolute Percentage Error: {basic['MAPE']:.1f}%
 
-📈 PREDICTION BIAS ANALYSIS
+ PREDICTION BIAS ANALYSIS
    • Early Predictions: {bias['early_predictions_pct']:.1f}% (avg error: {bias['mean_early_error']:.1f})
    • Late Predictions: {bias['late_predictions_pct']:.1f}% (avg error: {bias['mean_late_error']:.1f})
    • Bias Ratio (Early/Late): {bias['bias_ratio']:.2f}
 
-🎯 PROGNOSTIC ACCURACY
+ PROGNOSTIC ACCURACY
    • Overall Accuracy (10% tolerance): {horizon['overall_accuracy_pct']:.1f}%
    • Median Relative Error: {horizon['median_relative_error']:.3f}
 
-🔧 MAINTENANCE DECISION PERFORMANCE (30-cycle threshold)
+ MAINTENANCE DECISION PERFORMANCE (30-cycle threshold)
    • Precision: {maintenance['precision']:.3f}
    • Recall: {maintenance['recall']:.3f}
    • F1-Score: {maintenance['f1_score']:.3f}
    • Missed Maintenance Rate: {maintenance['missed_maintenance_rate']:.1%}
    • Unnecessary Maintenance Rate: {maintenance['unnecessary_maintenance_rate']:.1%}
 
-📋 SUMMARY
+ SUMMARY
    • Total Samples: {evaluation_results['sample_count']:,}
    • Evaluation Date: {evaluation_results['evaluation_timestamp'].strftime('%Y-%m-%d %H:%M')}
    
-╚══════════════════════════════════════════════════════════════════════════════╝
+
         """
         
         return summary
     
     def cross_validation_summary(self, cv_evaluations: List[Dict]) -> Dict:
-        """
-        Summarize cross-validation results
-        
-        Args:
-            cv_evaluations: List of evaluation results from each CV fold
-            
-        Returns:
-            Dictionary with CV summary statistics
-        """
         metrics_to_aggregate = ['RMSE', 'MAE', 'R2_Score', 'nasa_score']
         
         cv_summary = {}

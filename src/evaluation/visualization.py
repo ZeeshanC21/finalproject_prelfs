@@ -4,7 +4,8 @@ Visualization Module
 This module handles all plotting and visualization functionality
 for RUL prediction model results and analysis.
 """
-
+import matplotlib
+matplotlib.use('Agg')  # Set non-interactive backend
 import matplotlib.pyplot as plt
 import seaborn as sns
 import numpy as np
@@ -23,31 +24,12 @@ class ResultsVisualizer:
     """Main class for generating comprehensive result visualizations"""
     
     def __init__(self, output_dir: str = 'plots'):
-        """
-        Initialize visualizer
-        
-        Args:
-            output_dir: Directory to save plots
-        """
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
         
     def plot_comprehensive_results(self, y_true: np.ndarray, y_pred: np.ndarray, 
                                  history: Optional = None, title: str = "RUL Prediction Results",
                                  save_plots: bool = True) -> Dict:
-        """
-        Create comprehensive result visualizations
-        
-        Args:
-            y_true: True RUL values
-            y_pred: Predicted RUL values
-            history: Training history object
-            title: Main title for the plots
-            save_plots: Whether to save plots to disk
-            
-        Returns:
-            Dictionary with calculated metrics
-        """
         # Create figure with subplots
         fig, axes = plt.subplots(2, 3, figsize=(20, 12))
         fig.suptitle(title, fontsize=16, fontweight='bold', y=0.98)
@@ -80,9 +62,9 @@ class ResultsVisualizer:
         if save_plots:
             plot_path = self.output_dir / f'{title.lower().replace(" ", "_")}_comprehensive.png'
             plt.savefig(plot_path, dpi=300, bbox_inches='tight')
-            print(f"📈 Comprehensive plots saved to {plot_path}")
+            print(f"Comprehensive plots saved to {plot_path}")
         
-        plt.show()
+        plt.close()
         return metrics
     
     def _plot_prediction_scatter(self, ax, y_true: np.ndarray, y_pred: np.ndarray):
@@ -245,13 +227,6 @@ Sample Info:
         return evaluation_results
     
     def plot_fleet_health_dashboard(self, fleet_predictions: Dict, save_plot: bool = True) -> None:
-        """
-        Create fleet health dashboard visualization
-        
-        Args:
-            fleet_predictions: Dictionary of fleet predictions
-            save_plot: Whether to save the plot
-        """
         if not fleet_predictions:
             print("No fleet predictions to visualize")
             return
@@ -322,16 +297,9 @@ Sample Info:
             plt.savefig(plot_path, dpi=300, bbox_inches='tight')
             print(f"📊 Fleet dashboard saved to {plot_path}")
         
-        plt.show()
+        plt.close()
     
     def plot_maintenance_schedule(self, maintenance_schedule: pd.DataFrame, save_plot: bool = True) -> None:
-        """
-        Visualize maintenance schedule
-        
-        Args:
-            maintenance_schedule: DataFrame with maintenance schedule
-            save_plot: Whether to save the plot
-        """
         if maintenance_schedule.empty:
             print("No maintenance schedule to visualize")
             return
@@ -377,16 +345,9 @@ Sample Info:
             plt.savefig(plot_path, dpi=300, bbox_inches='tight')
             print(f"📅 Maintenance schedule plot saved to {plot_path}")
         
-        plt.show()
+        plt.close()
     
     def plot_model_comparison(self, comparison_df: pd.DataFrame, save_plot: bool = True) -> None:
-        """
-        Create model comparison visualization
-        
-        Args:
-            comparison_df: DataFrame with model comparison results
-            save_plot: Whether to save the plot
-        """
         if comparison_df.empty:
             print("No model comparison data to visualize")
             return
@@ -440,18 +401,10 @@ Sample Info:
             plt.savefig(plot_path, dpi=300, bbox_inches='tight')
             print(f"📊 Model comparison plot saved to {plot_path}")
         
-        plt.show()
+        plt.close()
     
     def create_summary_dashboard(self, evaluation_results: Dict, fleet_results: Dict, 
                                save_plot: bool = True) -> None:
-        """
-        Create comprehensive summary dashboard
-        
-        Args:
-            evaluation_results: Model evaluation results
-            fleet_results: Fleet optimization results
-            save_plot: Whether to save the plot
-        """
         fig = plt.figure(figsize=(20, 12))
         gs = fig.add_gridspec(3, 4, hspace=0.3, wspace=0.3)
         
@@ -527,4 +480,4 @@ Next Steps: Prioritize critical aircraft, schedule maintenance windows, monitor 
             plt.savefig(plot_path, dpi=300, bbox_inches='tight')
             print(f"📊 Executive summary dashboard saved to {plot_path}")
         
-        plt.show()
+        plt.close()

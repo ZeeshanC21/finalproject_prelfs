@@ -222,22 +222,48 @@ class CMAPSSPreprocessor:
         return X, y, engine_ids, cycles, self.selected_features
     
     def preprocess_test_data(self, test_data: pd.DataFrame, 
-                           sequence_length: int = 50) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+                         sequence_length: int = 50) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         if self.selected_features is None:
             raise ValueError("Must preprocess training data first to fit transformers")
         
         print(f"Preprocessing test data: {test_data.shape}")
         
+        # Fill missing feature values
+        test_data[self.selected_features] = test_data[self.selected_features].fillna(method='ffill').fillna(method='bfill')
+        
         # Add RUL labels
         test_data_labeled = self.rul_labeler.add_rul_labels(test_data, self.max_rul)
         
-        # Create sequences using fitted scaler
-        X, y, engine_ids, cycles = self.sequence_creator.create_sequences(
-            test_data_labeled, self.selected_features, sequence_length, overlap=0.0
-        )
+        X_list, y_list, engine_ids_list, cycles_list = [], [], [], []
+
+        for engine_id, engine_df in test_data_labeled.groupby('engine_id'):
+            engine_features = engine_df[self.selected_features].values
+            engine_rul = engine_df['RUL'].values
+            engine_cycles = engine_df['cycle'].values
+            
+            # Pad sequences if engine has fewer cycles than sequence_length
+            if len(engine_df) < sequence_length:
+                pad_amount = sequence_length - len(engine_df)
+                engine_features = np.vstack([np.zeros((pad_amount, engine_features.shape[1])), engine_features])
+                engine_rul = np.hstack([np.zeros(pad_amount), engine_rul])
+                engine_cycles = np.hstack([np.zeros(pad_amount), engine_cycles])
+            
+            # Create sequences with overlap=0.0
+            for start_idx in range(0, len(engine_features) - sequence_length + 1):
+                end_idx = start_idx + sequence_length
+                X_list.append(engine_features[start_idx:end_idx])
+                y_list.append(engine_rul[end_idx-1])
+                engine_ids_list.append(engine_id)
+                cycles_list.append(engine_cycles[end_idx-1])
+        
+        X = np.array(X_list, dtype=np.float32)
+        y = np.array(y_list, dtype=np.float32)
+        engine_ids = np.array(engine_ids_list, dtype=np.int32)
+        cycles = np.array(cycles_list, dtype=np.int32)
         
         print(f"Test preprocessing complete: {X.shape} sequences")
         return X, y, engine_ids, cycles
+
     
     def get_preprocessing_artifacts(self) -> Dict:
         print("Saving preprocessing artifacts...")

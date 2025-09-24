@@ -22,7 +22,7 @@ from data.loader import CMAPSSDataLoader
 from data.preprocessor import CMAPSSPreprocessor
 from models.architectures import ModelBuilder
 from models.losses import LossSelector
-from models.training import ModelTrainer, ModelCompiler
+from models.training import EnhancedModelTrainer, EnhancedModelCompiler
 from optimization.fleet_manager import FleetOptimizationSystem
 from evaluation.metrics import ComprehensiveEvaluator
 from evaluation.visualization import ResultsVisualizer
@@ -46,12 +46,15 @@ class PredictiveMaintenancePipeline:
         # Create output directories
         self._create_directories()
         
-        # Initialize components
+        # Initialize components with enhanced versions
         self.data_loader = CMAPSSDataLoader(data_path)
         self.preprocessor = CMAPSSPreprocessor()
         self.model_builder = ModelBuilder()
-        self.model_compiler = ModelCompiler()
-        self.trainer = ModelTrainer(str(self.output_dir / 'models'))
+        self.model_compiler = EnhancedModelCompiler()
+        self.trainer = EnhancedModelTrainer(
+            str(self.output_dir / 'models'), 
+            str(self.output_dir / 'logs')
+        )
         self.evaluator = ComprehensiveEvaluator()
         self.visualizer = ResultsVisualizer(str(self.output_dir / 'plots'))
         
@@ -61,10 +64,11 @@ class PredictiveMaintenancePipeline:
         self.rul_truth = None
         self.model = None
         self.training_history = None
+        self.training_callbacks = None
         self.preprocessing_artifacts = None
         
     def _create_directories(self):
-        directories = ['models', 'plots', 'reports', 'artifacts']
+        directories = ['models', 'plots', 'reports', 'artifacts', 'logs']
         for dir_name in directories:
             (self.output_dir / dir_name).mkdir(parents=True, exist_ok=True)
     
@@ -130,7 +134,8 @@ class PredictiveMaintenancePipeline:
     
     def build_and_train_model(self, architecture: str = 'advanced', 
                              epochs: int = 100, batch_size: int = 64,
-                             learning_rate: float = 0.001, loss_type: str = 'asymmetric') -> bool:
+                             learning_rate: float = 0.001, loss_type: str = 'mse',
+                             use_tensorboard: bool = True, track_gradients: bool = False) -> bool:
         print("STEP 3: Building and training model...")
         
         if not hasattr(self, 'X_train_split'):
@@ -142,16 +147,25 @@ class PredictiveMaintenancePipeline:
             input_shape = (self.X_train_split.shape[1], self.X_train_split.shape[2])
             self.model = self.model_builder.build_model(architecture, input_shape)
             
-            # Compile model
+            # Compile model with architecture-specific settings
             self.model = self.model_compiler.compile_model(
-                self.model, learning_rate=learning_rate, loss_type=loss_type
+                self.model, 
+                architecture_type=architecture,
+                learning_rate=learning_rate, 
+                loss_type=loss_type
             )
             
-            # Train model
-            self.training_history = self.trainer.train_model(
-                self.model, self.X_train_split, self.y_train_split,
-                self.X_val, self.y_val, epochs=epochs, batch_size=batch_size,
-                model_name=f'{architecture}_rul_model'
+            # Train model with enhanced trainer
+            self.training_history, self.training_callbacks = self.trainer.train_model(
+                self.model, 
+                self.X_train_split, self.y_train_split,
+                self.X_val, self.y_val, 
+                architecture_type=architecture,
+                epochs=epochs, 
+                batch_size=batch_size,
+                model_name=f'{architecture}_rul_model',
+                use_tensorboard=use_tensorboard,
+                track_gradients=track_gradients
             )
             
             print("Model training completed successfully")
@@ -199,9 +213,17 @@ class PredictiveMaintenancePipeline:
                 )
                 print("Plots saved to outputs/plots/")
             
+            # Get enhanced training summary
+            training_summary = {}
+            if self.training_callbacks:
+                training_summary = self.trainer.get_enhanced_training_summary(
+                    self.training_history, self.training_callbacks
+                )
+            
             evaluation_results = {
                 'training': train_evaluation,
                 'validation': val_evaluation,
+                'training_summary': training_summary,
                 'predictions': {
                     'y_train_true': self.y_train_split,
                     'y_train_pred': y_pred_train,
@@ -307,10 +329,67 @@ class PredictiveMaintenancePipeline:
         print(f"Model saved to {model_path}")
         return True
     
+    def save_training_artifacts(self, model_name: str = None):
+        """Save comprehensive training artifacts"""
+        if self.training_history is None or self.training_callbacks is None:
+            print("No training artifacts to save.")
+            return
+        
+        model_name = model_name or 'trained_model'
+        
+        # Get enhanced training summary
+        training_summary = self.trainer.get_enhanced_training_summary(
+            self.training_history, self.training_callbacks
+        )
+        
+        # Save all training artifacts
+        self.trainer.save_training_artifacts(
+            model_name, self.training_history, self.training_callbacks, training_summary
+        )
+    
+    def run_architecture_comparison(self, architectures: list = None, 
+                                   quick_mode: bool = False) -> Dict:
+        """Compare multiple architectures on the same dataset"""
+        print("STEP: Running architecture comparison...")
+        
+        if not hasattr(self, 'X_train_split'):
+            print("No preprocessed data available. Call preprocess_data() first.")
+            return {}
+        
+        if architectures is None:
+            architectures = ['standard', 'advanced', 'transformer', 'cnn_lstm_attention']
+        
+        # Filter available architectures
+        available_architectures = self.model_builder.get_available_architectures()
+        architectures = [arch for arch in architectures if arch in available_architectures]
+        
+        if not architectures:
+            print("No valid architectures specified.")
+            return {}
+        
+        # Create model builder functions
+        input_shape = (self.X_train_split.shape[1], self.X_train_split.shape[2])
+        model_builders = {
+            arch: lambda a=arch: self.model_builder.build_model(a, input_shape)
+            for arch in architectures
+        }
+        
+        # Run comparison
+        comparison_results = self.trainer.compare_architectures(
+            architectures, model_builders,
+            self.X_train_split, self.y_train_split, 
+            self.X_val, self.y_val,
+            quick_comparison=quick_mode
+        )
+        
+        return comparison_results
+    
     def generate_final_report(self, evaluation_results: Dict, 
-                            fleet_results: Dict) -> str:
+                            fleet_results: Dict, 
+                            architecture_comparison: Dict = None) -> str:
         
         val_metrics = evaluation_results.get('validation', {}).get('basic_metrics', {})
+        training_summary = evaluation_results.get('training_summary', {})
         
         report = f"""
 PREDICTIVE MAINTENANCE PIPELINE - FINAL REPORT
@@ -322,16 +401,37 @@ MODEL PERFORMANCE
 • R² Score: {val_metrics.get('R2_Score', 0):.3f}
 • NASA Score: {evaluation_results.get('validation', {}).get('nasa_score', 0):.4f}
 
+ENHANCED TRAINING DETAILS
+• Total Epochs: {training_summary.get('total_epochs', 'N/A')}
+• Best Epoch: {training_summary.get('best_epoch', 'N/A')}
+• Convergence Epoch: {training_summary.get('convergence_epoch', 'N/A')}
+• Early Stopped: {training_summary.get('early_stopped', 'N/A')}
+• Final NASA Score: {training_summary.get('final_nasa_score', 'N/A')}
+• Final R² Score: {training_summary.get('final_r2', 'N/A')}
+• Training Time: {training_summary.get('total_training_time', 'N/A')} seconds
+• Average Epoch Time: {training_summary.get('avg_epoch_time', 'N/A')} seconds
+
 FLEET ANALYSIS
 • Aircraft Analyzed: {fleet_results.get('health_summary', {}).get('total_aircraft', 0)}
 • Critical Status: {fleet_results.get('health_summary', {}).get('critical_aircraft', 0)}
-• Maintenance Cost: ${fleet_results.get('maintenance_costs', {}).get('total_cost', 0):,.0f}
+• Maintenance Cost: ${fleet_results.get('maintenance_costs', {}).get('total_cost', 0):,.0f}"""
+
+        # Add architecture comparison if available
+        if architecture_comparison:
+            report += f"""
+
+ARCHITECTURE COMPARISON
+• Architectures tested: {len([k for k, v in architecture_comparison.items() if 'error' not in v])}
+• Best performing: {min([(k, v['best_val_loss']) for k, v in architecture_comparison.items() if 'error' not in v], key=lambda x: x[1], default=('N/A', 'N/A'))[0]}"""
+
+        report += f"""
 
 OUTPUT FILES
-• Model: outputs/models/
-• Plots: outputs/plots/
-• Reports: outputs/reports/
-• Artifacts: outputs/artifacts/
+• Models: {self.output_dir}/models/
+• Plots: {self.output_dir}/plots/
+• Reports: {self.output_dir}/reports/
+• Artifacts: {self.output_dir}/artifacts/
+• Logs: {self.output_dir}/logs/
 
 PIPELINE STATUS: COMPLETED SUCCESSFULLY
         """
@@ -347,8 +447,10 @@ PIPELINE STATUS: COMPLETED SUCCESSFULLY
                             architecture: str = 'advanced',
                             sequence_length: int = 50,
                             epochs: int = 100,
-                            n_fleet_aircraft: int = 5) -> Dict:
-        print(f"Starting complete predictive maintenance pipeline for {dataset} with {architecture} architecture")
+                            n_fleet_aircraft: int = 5,
+                            compare_architectures: bool = False,
+                            save_artifacts: bool = True) -> Dict:
+        print(f"Starting enhanced predictive maintenance pipeline for {dataset} with {architecture} architecture")
         
         results = {}
         
@@ -361,7 +463,12 @@ PIPELINE STATUS: COMPLETED SUCCESSFULLY
             return results
         
         # Step 3: Build and train model
-        if not self.build_and_train_model(architecture, epochs):
+        track_gradients = architecture in ['transformer', 'ensemble', 'cnn_lstm_attention']
+        if not self.build_and_train_model(
+            architecture, epochs, 
+            use_tensorboard=True, 
+            track_gradients=track_gradients
+        ):
             return results
         
         # Step 4: Evaluate model
@@ -370,47 +477,72 @@ PIPELINE STATUS: COMPLETED SUCCESSFULLY
             return results
         results['evaluation'] = evaluation_results
         
-        # Step 5: Fleet optimization demo
+        # Step 5: Architecture comparison (optional)
+        architecture_comparison = None
+        if compare_architectures:
+            print("\nRunning architecture comparison...")
+            architecture_comparison = self.run_architecture_comparison(
+                architectures=['standard', 'advanced', architecture], 
+                quick_mode=True
+            )
+            results['architecture_comparison'] = architecture_comparison
+        
+        # Step 6: Fleet optimization demo
         fleet_results = self.run_fleet_optimization_demo(n_fleet_aircraft)
         results['fleet_optimization'] = fleet_results
         
-        # Step 6: Save model
-        self.save_model()
+        # Step 7: Save model and artifacts
+        self.save_model(f'{architecture}_{dataset}_model')
         
-        # Step 7: Generate final report
-        final_report = self.generate_final_report(evaluation_results, fleet_results)
+        if save_artifacts:
+            self.save_training_artifacts(f'{architecture}_{dataset}')
+        
+        # Step 8: Generate final report
+        final_report = self.generate_final_report(
+            evaluation_results, fleet_results, architecture_comparison
+        )
         print(final_report)
         
         results['final_report'] = final_report
         results['pipeline_completed'] = True
         
-        print("Pipeline completed successfully!")
+        print("Enhanced pipeline completed successfully!")
         return results
 
 
 def main():
     config = {
         'data_path': 'data',
-        'datasets': ['FD001', 'FD002', 'FD003', 'FD004'],  # all subsets
+        'datasets': ['FD004'],
         'architectures': [
-            'advanced',
-            'standard',
-            'lightweight',
-            'lstm'
+            'advanced',         
+            'standard',           
+            'lightweight',       
+            'lstm',             
+            'transformer',        
+            'cnn_lstm_attention', 
+            'ensemble',          
+            'resnet_lstm',       
         ],
         'sequence_length': 50,
         'epochs': 100,
-        'n_fleet_aircraft': 5
+        'n_fleet_aircraft': 5,
+        'compare_architectures': True,  # Enable architecture comparison
+        'save_artifacts': True          # Save training artifacts
     }
     
     all_results = {}
 
     for dataset in config['datasets']:
-        print(f"\nRunning experiments on dataset: {dataset}")
+        print(f"\n{'='*80}")
+        print(f"Running experiments on dataset: {dataset}")
+        print(f"{'='*80}")
         dataset_results = {}
         
         for arch in config['architectures']:
-            print(f"\nRunning pipeline for dataset: {dataset}, architecture: {arch}")
+            print(f"\n{'-'*60}")
+            print(f"Running pipeline for dataset: {dataset}, architecture: {arch}")
+            print(f"{'-'*60}")
             
             # Create separate output directory for each dataset+architecture combination
             output_dir = f'outputs/{dataset}/{arch}'
@@ -420,31 +552,46 @@ def main():
                 output_dir=output_dir
             )
             
-            results = pipeline.run_complete_pipeline(
-                dataset=dataset,
-                architecture=arch,
-                sequence_length=config['sequence_length'],
-                epochs=config['epochs'],
-                n_fleet_aircraft=config['n_fleet_aircraft']
-            )
-            
-            dataset_results[arch] = results
+            try:
+                results = pipeline.run_complete_pipeline(
+                    dataset=dataset,
+                    architecture=arch,
+                    sequence_length=config['sequence_length'],
+                    epochs=config['epochs'],
+                    n_fleet_aircraft=config['n_fleet_aircraft'],
+                    compare_architectures=config['compare_architectures'],
+                    save_artifacts=config['save_artifacts']
+                )
+                
+                dataset_results[arch] = results
+                
+            except Exception as e:
+                print(f"Failed to run pipeline for {arch}: {str(e)}")
+                dataset_results[arch] = {'error': str(e), 'pipeline_completed': False}
         
         all_results[dataset] = dataset_results
 
-        # Comparison summary for this dataset
-        print(f"\nComparison summary for {dataset}:")
+        # Enhanced comparison summary for this dataset
+        print(f"\n{'='*80}")
+        print(f"ENHANCED COMPARISON SUMMARY FOR {dataset}")
+        print(f"{'='*80}")
+        
         comparison_table = []
         for arch, res in dataset_results.items():
             if res.get('pipeline_completed'):
                 val_metrics = res['evaluation']['validation']['basic_metrics']
                 nasa_score = res['evaluation']['validation']['nasa_score']
+                training_summary = res['evaluation']['training_summary']
+                
                 comparison_table.append({
                     "Architecture": arch,
                     "RMSE": val_metrics['RMSE'],
                     "MAE": val_metrics['MAE'],
                     "R²": val_metrics['R2_Score'],
-                    "NASA Score": nasa_score
+                    "NASA Score": nasa_score,
+                    "Training Time": training_summary.get('total_training_time', 0),
+                    "Best Epoch": training_summary.get('best_epoch', 'N/A'),
+                    "Converged": training_summary.get('convergence_epoch', 'N/A')
                 })
             else:
                 comparison_table.append({
@@ -452,18 +599,55 @@ def main():
                     "RMSE": None,
                     "MAE": None,
                     "R²": None,
-                    "NASA Score": None
+                    "NASA Score": None,
+                    "Training Time": None,
+                    "Best Epoch": "Failed",
+                    "Converged": "Failed"
                 })
         
         df = pd.DataFrame(comparison_table)
-        print(df.to_string(index=False, float_format="%.3f"))
         
-        # Save per-dataset summary to the root outputs folder
+        # Format numeric columns
+        numeric_cols = ["RMSE", "MAE", "R²", "NASA Score", "Training Time"]
+        for col in numeric_cols:
+            if col in df.columns:
+                df[col] = df[col].apply(lambda x: f"{x:.3f}" if isinstance(x, (int, float)) else str(x))
+        
+        print(df.to_string(index=False))
+        
+        # Save enhanced comparison summary
         os.makedirs('outputs', exist_ok=True)
-        df.to_csv(f"outputs/comparison_summary_{dataset}.csv", index=False)
-        print(f"Saved comparison summary to outputs/comparison_summary_{dataset}.csv")
+        df.to_csv(f"outputs/enhanced_comparison_summary_{dataset}.csv", index=False)
+        
+        # Find and highlight best performer
+        successful_results = df[df['RMSE'] != 'None'].copy()
+        if not successful_results.empty:
+            # Convert back to numeric for finding minimum
+            successful_results['RMSE_numeric'] = pd.to_numeric(successful_results['RMSE'], errors='coerce')
+            best_performer = successful_results.loc[successful_results['RMSE_numeric'].idxmin()]
+            
+            print(f"\n BEST PERFORMER FOR {dataset}: {best_performer['Architecture']}")
+            print(f"   • RMSE: {best_performer['RMSE']}")
+            print(f"   • NASA Score: {best_performer['NASA Score']}")
+            print(f"   • Training Time: {best_performer['Training Time']} seconds")
+            print(f"   • Converged at Epoch: {best_performer['Converged']}")
+        
+        print(f"\nEnhanced comparison summary saved to outputs/enhanced_comparison_summary_{dataset}.csv")
+    
+    print(f"\n{'='*80}")
+    print("ALL EXPERIMENTS COMPLETED")
+    print(f"{'='*80}")
+    print("Check the outputs/ directory for:")
+    print("  • Individual model results in outputs/{dataset}/{architecture}/")
+    print("  • Training artifacts and logs")
+    print("  • Comprehensive comparison summaries")
+    print("  • TensorBoard logs for visualization")
 
 
 if __name__ == "__main__":
     main()
     warnings.filterwarnings("ignore")
+
+
+
+
