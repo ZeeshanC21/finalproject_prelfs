@@ -12,7 +12,7 @@ __author__ = "Predictive Maintenance Team"
 from .data.loader import CMAPSSDataLoader
 from .data.preprocessor import CMAPSSPreprocessor
 from .models.architectures import ModelBuilder
-from .models.training import ModelTrainer
+from .models.final_models_training import EnhancedModelTrainer
 from .optimization.fleet_manager import FleetOptimizationSystem
 from .evaluation.metrics import ComprehensiveEvaluator
 from .evaluation.visualization import ResultsVisualizer
@@ -23,7 +23,7 @@ __all__ = [
     'CMAPSSDataLoader',
     'CMAPSSPreprocessor', 
     'ModelBuilder',
-    'ModelTrainer',
+    'EnhancedModelTrainer',
     'FleetOptimizationSystem',
     'ComprehensiveEvaluator',
     'ResultsVisualizer',

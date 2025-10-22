@@ -1,0 +1,2 @@
+Status,Architecture,RMSE,MAE,R²,NASA Score,Acc±10,Acc±20,R² Final,Pearson,Training Time,Best Epoch,Converged,Parameters
+⭐,lstm_autoencoder,None,None,None,None,Failed,Failed,Failed,Failed,None,Failed,Failed,None

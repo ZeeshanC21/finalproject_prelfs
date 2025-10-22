@@ -1,0 +1,59 @@
+
+================================================================================
+PREDICTIVE MAINTENANCE PIPELINE - FINAL REPORT
+================================================================================
+Generated: 2025-10-22 15:15:51
+
+ARCHITECTURE: GRU_LSTM
+────────────────────────────────────────────────────────────────────────────────
+
+MODEL PERFORMANCE METRICS
+────────────────────────────────────────────────────────────────────────────────
+Primary Metrics:
+  • Validation RMSE: 25.48 cycles
+  • Validation MAE: 20.25 cycles
+  • R² Score: 0.6592
+  • NASA Score: 27.25
+
+Accuracy Within Tolerance:
+  • ±10 cycles: 29.72222222222222%
+  • ±20 cycles: 56.388888888888886%
+  • ±30 cycles: 77.5%
+
+Prediction Bias:
+  • Early Predictions: 43.05555555555556%
+  • Late Predictions: 56.94444444444444%
+  • Mean Error: -2.491822942097982 cycles
+  • Std Error: 26.608568213111955 cycles
+
+────────────────────────────────────────────────────────────────────────────────
+TRAINING DETAILS
+────────────────────────────────────────────────────────────────────────────────
+  • Total Epochs: 81
+  • Best Epoch: 56
+  • Convergence Epoch: 55
+  • Early Stopped: True
+  • Training Time: 861.92 seconds
+  • Average Epoch Time: 10.64 seconds
+  • Model Parameters: 0
+
+Advanced Metrics:
+  • Final R² Score: 0.625143552911064
+  • Pearson Correlation: 0.7951420514949561
+  • MASE: 0.6622253971907378
+  • Max Error: 81.98953247070312 cycles
+  • Median AE: 16.874797821044922 cycles
+
+────────────────────────────────────────────────────────────────────────────────
+OUTPUT FILES
+────────────────────────────────────────────────────────────────────────────────
+  • Models: outputs\FD002\gru_lstm/models/
+  • Plots: outputs\FD002\gru_lstm/plots/
+  • Reports: outputs\FD002\gru_lstm/reports/
+  • Artifacts: outputs\FD002\gru_lstm/artifacts/
+  • Logs: outputs\FD002\gru_lstm/logs/
+  • TensorBoard: tensorboard --logdir=outputs\FD002\gru_lstm/logs/
+
+================================================================================
+PIPELINE STATUS: ✅ COMPLETED SUCCESSFULLY
+================================================================================

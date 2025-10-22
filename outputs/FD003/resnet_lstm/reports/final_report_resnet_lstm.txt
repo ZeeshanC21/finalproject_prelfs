@@ -1,0 +1,59 @@
+
+================================================================================
+PREDICTIVE MAINTENANCE PIPELINE - FINAL REPORT
+================================================================================
+Generated: 2025-10-22 16:19:15
+
+ARCHITECTURE: RESNET_LSTM
+────────────────────────────────────────────────────────────────────────────────
+
+MODEL PERFORMANCE METRICS
+────────────────────────────────────────────────────────────────────────────────
+Primary Metrics:
+  • Validation RMSE: 18.72 cycles
+  • Validation MAE: 13.45 cycles
+  • R² Score: 0.8067
+  • NASA Score: 8.27
+
+Accuracy Within Tolerance:
+  • ±10 cycles: 62.96296296296296%
+  • ±20 cycles: 77.1604938271605%
+  • ±30 cycles: 87.03703703703704%
+
+Prediction Bias:
+  • Early Predictions: 44.44444444444444%
+  • Late Predictions: 55.55555555555556%
+  • Mean Error: 4.951360414057602 cycles
+  • Std Error: 19.095899616834277 cycles
+
+────────────────────────────────────────────────────────────────────────────────
+TRAINING DETAILS
+────────────────────────────────────────────────────────────────────────────────
+  • Total Epochs: 77
+  • Best Epoch: 52
+  • Convergence Epoch: 52
+  • Early Stopped: True
+  • Training Time: 453.21 seconds
+  • Average Epoch Time: 5.89 seconds
+  • Model Parameters: 0
+
+Advanced Metrics:
+  • Final R² Score: 0.7852836809080058
+  • Pearson Correlation: 0.8941447970358553
+  • MASE: 0.48799076106300243
+  • Max Error: 73.78155136108398 cycles
+  • Median AE: 6.793768405914307 cycles
+
+────────────────────────────────────────────────────────────────────────────────
+OUTPUT FILES
+────────────────────────────────────────────────────────────────────────────────
+  • Models: outputs\FD003\resnet_lstm/models/
+  • Plots: outputs\FD003\resnet_lstm/plots/
+  • Reports: outputs\FD003\resnet_lstm/reports/
+  • Artifacts: outputs\FD003\resnet_lstm/artifacts/
+  • Logs: outputs\FD003\resnet_lstm/logs/
+  • TensorBoard: tensorboard --logdir=outputs\FD003\resnet_lstm/logs/
+
+================================================================================
+PIPELINE STATUS: ✅ COMPLETED SUCCESSFULLY
+================================================================================

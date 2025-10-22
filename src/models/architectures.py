@@ -91,6 +91,7 @@ class PositionalEncoding(tf.keras.layers.Layer):
 class ModelArchitectures:
     """Collection of different model architectures for RUL prediction"""
     
+    ##Advanced_CNN_LSTM
     @staticmethod
     def build_advanced_cnn_lstm(input_shape: Tuple[int, int]) -> Model:
         inputs = Input(shape=input_shape)

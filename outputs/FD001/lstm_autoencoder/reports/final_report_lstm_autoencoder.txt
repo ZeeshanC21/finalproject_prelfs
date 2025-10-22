@@ -1,0 +1,59 @@
+
+================================================================================
+PREDICTIVE MAINTENANCE PIPELINE - FINAL REPORT
+================================================================================
+Generated: 2025-10-22 14:45:17
+
+ARCHITECTURE: LSTM_AUTOENCODER
+────────────────────────────────────────────────────────────────────────────────
+
+MODEL PERFORMANCE METRICS
+────────────────────────────────────────────────────────────────────────────────
+Primary Metrics:
+  • Validation RMSE: 13.73 cycles
+  • Validation MAE: 10.48 cycles
+  • R² Score: 0.8969
+  • NASA Score: 2.71
+
+Accuracy Within Tolerance:
+  • ±10 cycles: 52.27272727272727%
+  • ±20 cycles: 82.57575757575758%
+  • ±30 cycles: 93.18181818181817%
+
+Prediction Bias:
+  • Early Predictions: 45.45454545454545%
+  • Late Predictions: 54.54545454545454%
+  • Mean Error: 1.2526318087722317 cycles
+  • Std Error: 15.359974762615442 cycles
+
+────────────────────────────────────────────────────────────────────────────────
+TRAINING DETAILS
+────────────────────────────────────────────────────────────────────────────────
+  • Total Epochs: 120
+  • Best Epoch: 112
+  • Convergence Epoch: 112
+  • Early Stopped: False
+  • Training Time: 179.55 seconds
+  • Average Epoch Time: 1.50 seconds
+  • Model Parameters: 0
+
+Advanced Metrics:
+  • Final R² Score: 0.8701907347832603
+  • Pearson Correlation: 0.9333034995124709
+  • MASE: 0.3782999862014121
+  • Max Error: 45.82848358154297 cycles
+  • Median AE: 9.54116439819336 cycles
+
+────────────────────────────────────────────────────────────────────────────────
+OUTPUT FILES
+────────────────────────────────────────────────────────────────────────────────
+  • Models: outputs\FD001\lstm_autoencoder/models/
+  • Plots: outputs\FD001\lstm_autoencoder/plots/
+  • Reports: outputs\FD001\lstm_autoencoder/reports/
+  • Artifacts: outputs\FD001\lstm_autoencoder/artifacts/
+  • Logs: outputs\FD001\lstm_autoencoder/logs/
+  • TensorBoard: tensorboard --logdir=outputs\FD001\lstm_autoencoder/logs/
+
+================================================================================
+PIPELINE STATUS: ✅ COMPLETED SUCCESSFULLY
+================================================================================

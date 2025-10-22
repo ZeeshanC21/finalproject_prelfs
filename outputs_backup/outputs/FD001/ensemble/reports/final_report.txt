@@ -1,0 +1,38 @@
+
+PREDICTIVE MAINTENANCE PIPELINE - FINAL REPORT
+Generated: 2025-09-12 12:03:27
+
+MODEL PERFORMANCE
+• Validation RMSE: 16.63 cycles
+• Validation MAE: 12.23 cycles
+• R² Score: 0.849
+• NASA Score: 6.2162
+
+ENHANCED TRAINING DETAILS
+• Total Epochs: 90
+• Best Epoch: 70
+• Convergence Epoch: 70
+• Early Stopped: True
+• Final NASA Score: 827.420786476302
+• Final R² Score: 0.8128636731102614
+• Training Time: 82.27062845230103 seconds
+• Average Epoch Time: 0.9141180939144559 seconds
+
+FLEET ANALYSIS
+• Aircraft Analyzed: 0
+• Critical Status: 0
+• Maintenance Cost: $0
+
+ARCHITECTURE COMPARISON
+• Architectures tested: 3
+• Best performing: ensemble
+
+OUTPUT FILES
+• Models: outputs\FD001\ensemble/models/
+• Plots: outputs\FD001\ensemble/plots/
+• Reports: outputs\FD001\ensemble/reports/
+• Artifacts: outputs\FD001\ensemble/artifacts/
+• Logs: outputs\FD001\ensemble/logs/
+
+PIPELINE STATUS: COMPLETED SUCCESSFULLY
+        
