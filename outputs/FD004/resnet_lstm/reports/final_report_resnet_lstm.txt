@@ -1,0 +1,57 @@
+
+================================================================================
+PREDICTIVE MAINTENANCE PIPELINE - FINAL REPORT
+================================================================================
+Generated: 2025-10-22 22:02:11
+
+ARCHITECTURE: RESNET_LSTM
+────────────────────────────────────────────────────────────────────────────────
+
+MODEL PERFORMANCE METRICS
+────────────────────────────────────────────────────────────────────────────────
+Primary Metrics:
+  • Validation RMSE: 23.48 cycles
+  • Validation MAE: 16.02 cycles
+  • R² Score: 0.7070
+  • NASA Score: 289.09
+
+Accuracy Within Tolerance:
+  • ±10 cycles: 48.29931972789115%
+  • ±20 cycles: 69.1609977324263%
+  • ±30 cycles: 79.13832199546485%
+
+Prediction Bias:
+  • Early Predictions: 36.507936507936506%
+  • Late Predictions: 63.49206349206349%
+  • Mean Error: -1.6554210429288903 cycles
+  • Std Error: 24.972021238634778 cycles
+
+────────────────────────────────────────────────────────────────────────────────
+TRAINING DETAILS
+────────────────────────────────────────────────────────────────────────────────
+  • Total Epochs: 88
+  • Best Epoch: 63
+  • Convergence Epoch: 63
+  • Early Stopped: True
+  • Training Time: 737.56 seconds
+  • Average Epoch Time: 8.38 seconds
+  • Model Parameters: 0
+
+Advanced Metrics:
+  • Final R² Score: 0.6671690809211378
+  • Pearson Correlation: 0.8280429639168664
+  • MASE: 0.6731962804532524
+  • Max Error: 115.81698894500732 cycles
+  • Median AE: 10.307491779327393 cycles
+
+────────────────────────────────────────────────────────────────────────────────
+OUTPUT FILES
+────────────────────────────────────────────────────────────────────────────────
+  • Models: outputs\FD004\resnet_lstm/models/
+  • Plots: outputs\FD004\resnet_lstm/plots/
+  • Reports: outputs\FD004\resnet_lstm/reports/
+  • Artifacts: outputs\FD004\resnet_lstm/artifacts/
+
+================================================================================
+PIPELINE STATUS: ✅ COMPLETED SUCCESSFULLY
+================================================================================

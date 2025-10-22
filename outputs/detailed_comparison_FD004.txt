@@ -1,0 +1,226 @@
+
+================================================================================
+DETAILED COMPARISON REPORT - FD004
+================================================================================
+Generated: 2025-10-22 22:22:57
+
+================================================================================
+EXPERIMENT CONFIGURATION
+================================================================================
+• Dataset: FD004
+• Sequence Length: 50
+• Max Epochs: 120
+• Priority Models: 4
+• Baseline Models: 4
+
+================================================================================
+COMPARISON TABLE
+================================================================================
+
+Status     Architecture   RMSE    MAE    R² NASA Score Acc±10 Acc±20 R² Final Pearson Training Time  Best Epoch  Converged Parameters
+     ⭐         gru_lstm 22.261 17.821 0.732     14.125  28.6%  62.7%   0.7038  0.8560      2018.213         113        106          0
+     ⭐      resnet_lstm 23.483 16.016 0.707    289.092  48.3%  69.2%   0.6672  0.8280       737.555          63         63          0
+     ⭐ lstm_autoencoder 23.548 18.563 0.705     87.023  27.4%  54.4%   0.5492  0.8080       625.165          91         91          0
+     ⭐     multi_branch 25.251 18.708 0.661    294.214  44.2%  65.1%   0.6412  0.8104       107.069          16         16          0
+
+================================================================================
+DETAILED ANALYSIS
+================================================================================
+
+
+⭐ PRIORITY: GRU_LSTM
+────────────────────────────────────────────────────────────────────────────────
+
+Performance Metrics:
+  • RMSE: 22.2607 cycles
+  • MAE: 17.8208 cycles
+  • R² Score: 0.731771
+  • NASA Score: 14.1254
+  • MAPE: 272790774.57552356%
+
+Accuracy Analysis:
+  • Accuracy ±10 cycles: 28.57142857142857%
+  • Accuracy ±20 cycles: 62.67281105990783%
+  • Accuracy ±30 cycles: 81.33640552995391%
+  • Reliable Predictions: 24.88479262672811%
+
+Prediction Bias:
+  • Mean Error: -7.314604187890681 cycles
+  • Std Error: 22.218743024178824 cycles
+  • Early Predictions: 30.414746543778804%
+  • Late Predictions: 69.5852534562212%
+  • Early MAE: 18.912590503692627 cycles
+  • Late MAE: 18.7781462385165 cycles
+
+Training Performance:
+  • Total Training Time: 2018.21s
+  • Average Epoch Time: 16.82s
+  • Best Epoch: 113
+  • Convergence Epoch: 106
+  • Model Parameters: 0
+
+Advanced Metrics:
+  • Pearson Correlation: 0.856035452595229
+  • MASE: 0.7267139100506909
+  • Max Error: 76.21260833740234 cycles
+  • Median AE: 15.723358154296875 cycles
+
+
+⭐ PRIORITY: RESNET_LSTM
+────────────────────────────────────────────────────────────────────────────────
+
+Performance Metrics:
+  • RMSE: 23.4834 cycles
+  • MAE: 16.0162 cycles
+  • R² Score: 0.706956
+  • NASA Score: 289.0919
+  • MAPE: 394368365.63338715%
+
+Accuracy Analysis:
+  • Accuracy ±10 cycles: 48.29931972789115%
+  • Accuracy ±20 cycles: 69.1609977324263%
+  • Accuracy ±30 cycles: 79.13832199546485%
+  • Reliable Predictions: 41.723356009070294%
+
+Prediction Bias:
+  • Mean Error: -1.6554210429288903 cycles
+  • Std Error: 24.972021238634778 cycles
+  • Early Predictions: 36.507936507936506%
+  • Late Predictions: 63.49206349206349%
+  • Early MAE: 21.605949493668835 cycles
+  • Late MAE: 15.030709101472581 cycles
+
+Training Performance:
+  • Total Training Time: 737.56s
+  • Average Epoch Time: 8.38s
+  • Best Epoch: 63
+  • Convergence Epoch: 63
+  • Model Parameters: 0
+
+Advanced Metrics:
+  • Pearson Correlation: 0.8280429639168664
+  • MASE: 0.6731962804532524
+  • Max Error: 115.81698894500732 cycles
+  • Median AE: 10.307491779327393 cycles
+
+
+⭐ PRIORITY: MULTI_BRANCH
+────────────────────────────────────────────────────────────────────────────────
+
+Performance Metrics:
+  • RMSE: 25.2514 cycles
+  • MAE: 18.7082 cycles
+  • R² Score: 0.661170
+  • NASA Score: 294.2139
+  • MAPE: 249900991.88453904%
+
+Accuracy Analysis:
+  • Accuracy ±10 cycles: 44.21768707482993%
+  • Accuracy ±20 cycles: 65.07936507936508%
+  • Accuracy ±30 cycles: 77.55102040816327%
+  • Reliable Predictions: 37.868480725623584%
+
+Prediction Bias:
+  • Mean Error: 0.13402828607970085 cycles
+  • Std Error: 25.983955075602427 cycles
+  • Early Predictions: 41.950113378684804%
+  • Late Predictions: 58.049886621315196%
+  • Early MAE: 22.241153563679877 cycles
+  • Late MAE: 15.84182396531105 cycles
+
+Training Performance:
+  • Total Training Time: 107.07s
+  • Average Epoch Time: 2.61s
+  • Best Epoch: 16
+  • Convergence Epoch: 16
+  • Model Parameters: 0
+
+Advanced Metrics:
+  • Pearson Correlation: 0.8104453389634217
+  • MASE: 0.7154914416231987
+  • Max Error: 123.7920594215393 cycles
+  • Median AE: 12.4906005859375 cycles
+
+
+⭐ PRIORITY: LSTM_AUTOENCODER
+────────────────────────────────────────────────────────────────────────────────
+
+Performance Metrics:
+  • RMSE: 23.5479 cycles
+  • MAE: 18.5625 cycles
+  • R² Score: 0.705343
+  • NASA Score: 87.0227
+  • MAPE: 431252411.71758246%
+
+Accuracy Analysis:
+  • Accuracy ±10 cycles: 27.43764172335601%
+  • Accuracy ±20 cycles: 54.421768707483%
+  • Accuracy ±30 cycles: 71.20181405895691%
+  • Reliable Predictions: 21.768707482993197%
+
+Prediction Bias:
+  • Mean Error: -13.361274499741812 cycles
+  • Std Error: 25.88039183801317 cycles
+  • Early Predictions: 24.263038548752835%
+  • Late Predictions: 75.73696145124717%
+  • Early MAE: 19.479441326355264 cycles
+  • Late MAE: 23.882102623671116 cycles
+
+Training Performance:
+  • Total Training Time: 625.16s
+  • Average Epoch Time: 5.21s
+  • Best Epoch: 91
+  • Convergence Epoch: 91
+  • Model Parameters: 0
+
+Advanced Metrics:
+  • Pearson Correlation: 0.8080208874733618
+  • MASE: 0.8810768555262208
+  • Max Error: 117.59072208404541 cycles
+  • Median AE: 17.92077350616455 cycles
+
+
+================================================================================
+RECOMMENDATIONS
+================================================================================
+
+
+1. FOR MAXIMUM ACCURACY:
+   → Model: GRU_LSTM
+   → RMSE: 22.2607
+   → Use Case: Safety-critical applications, regulatory compliance
+
+
+2. FOR FASTEST DEPLOYMENT:
+   → Model: MULTI_BRANCH
+   → Training Time: 107.07s
+   → Use Case: Real-time monitoring, edge deployment
+
+
+3. FOR RESEARCH PUBLICATION (Priority Model):
+   → Model: GRU_LSTM
+   → Novel Contribution: Optimized for NASA C-MAPSS dataset
+   → RMSE: 22.2607
+   → Use Case: Academic research, novel methodology demonstration
+
+
+================================================================================
+DEPLOYMENT GUIDELINES
+================================================================================
+
+Priority Model Selection:
+  1. GRU_LSTM: Balanced efficiency + accuracy (recommended for general use)
+  2. ResNet_LSTM: Maximum accuracy for complex scenarios
+  3. Multi_Branch: Best sensor fusion for multi-scale patterns
+  4. LSTM_Autoencoder: Dual-purpose anomaly detection + RUL
+
+Integration Steps:
+  1. Load saved model from outputs/FD004/[model]/models/
+  2. Load preprocessing artifacts from outputs/FD004/[model]/artifacts/
+  3. Implement real-time prediction pipeline with sensor data
+  4. Set up monitoring dashboard with health metrics
+  5. Configure maintenance scheduling based on RUL predictions
+
+================================================================================
+END OF REPORT
+================================================================================

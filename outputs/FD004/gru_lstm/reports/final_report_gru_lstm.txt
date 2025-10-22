@@ -1,0 +1,57 @@
+
+================================================================================
+PREDICTIVE MAINTENANCE PIPELINE - FINAL REPORT
+================================================================================
+Generated: 2025-10-22 21:42:22
+
+ARCHITECTURE: GRU_LSTM
+────────────────────────────────────────────────────────────────────────────────
+
+MODEL PERFORMANCE METRICS
+────────────────────────────────────────────────────────────────────────────────
+Primary Metrics:
+  • Validation RMSE: 22.26 cycles
+  • Validation MAE: 17.82 cycles
+  • R² Score: 0.7318
+  • NASA Score: 14.13
+
+Accuracy Within Tolerance:
+  • ±10 cycles: 28.57142857142857%
+  • ±20 cycles: 62.67281105990783%
+  • ±30 cycles: 81.33640552995391%
+
+Prediction Bias:
+  • Early Predictions: 30.414746543778804%
+  • Late Predictions: 69.5852534562212%
+  • Mean Error: -7.314604187890681 cycles
+  • Std Error: 22.218743024178824 cycles
+
+────────────────────────────────────────────────────────────────────────────────
+TRAINING DETAILS
+────────────────────────────────────────────────────────────────────────────────
+  • Total Epochs: 120
+  • Best Epoch: 113
+  • Convergence Epoch: 106
+  • Early Stopped: False
+  • Training Time: 2018.21 seconds
+  • Average Epoch Time: 16.82 seconds
+  • Model Parameters: 0
+
+Advanced Metrics:
+  • Final R² Score: 0.7038204717510693
+  • Pearson Correlation: 0.856035452595229
+  • MASE: 0.7267139100506909
+  • Max Error: 76.21260833740234 cycles
+  • Median AE: 15.723358154296875 cycles
+
+────────────────────────────────────────────────────────────────────────────────
+OUTPUT FILES
+────────────────────────────────────────────────────────────────────────────────
+  • Models: outputs\FD004\gru_lstm/models/
+  • Plots: outputs\FD004\gru_lstm/plots/
+  • Reports: outputs\FD004\gru_lstm/reports/
+  • Artifacts: outputs\FD004\gru_lstm/artifacts/
+
+================================================================================
+PIPELINE STATUS: ✅ COMPLETED SUCCESSFULLY
+================================================================================

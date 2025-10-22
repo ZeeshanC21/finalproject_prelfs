@@ -46,21 +46,25 @@ tf.random.set_seed(42)
 class PredictiveMaintenancePipeline:
     """Main pipeline class that orchestrates all components"""
     
-    def __init__(self, data_path: str = 'data', output_dir: str = 'outputs'):
+    def __init__(self, data_path: str = 'data', output_dir: str = 'outputs', enable_logs: bool = False):
         self.data_path = data_path
         self.output_dir = Path(output_dir)
+        self.enable_logs = enable_logs  # ✅ Set this FIRST
         
         # Create output directories
-        self._create_directories()
+        self._create_directories()  # ✅ Now this can access self.enable_logs
         
         # Initialize components with enhanced versions
         self.data_loader = CMAPSSDataLoader(data_path)
         self.preprocessor = CMAPSSPreprocessor()
         self.model_builder = ModelBuilder()
         self.model_compiler = EnhancedModelCompiler()
+        
+        # Initialize trainer with conditional logs directory
+        logs_dir = str(self.output_dir / 'logs') if self.enable_logs else None
         self.trainer = EnhancedModelTrainer(
             str(self.output_dir / 'models'), 
-            str(self.output_dir / 'logs')
+            logs_dir
         )
         self.evaluator = ComprehensiveEvaluator()
         self.visualizer = ResultsVisualizer(str(self.output_dir / 'plots'))
@@ -74,14 +78,17 @@ class PredictiveMaintenancePipeline:
         self.training_callbacks = None
         self.preprocessing_artifacts = None
         self.current_architecture = None
-        
+    # Remove duplicate: self.enable_logs=enable_logs  # ❌ Delete this line  
     def _create_directories(self):
         """Create necessary output directories"""
-        directories = ['models', 'plots', 'reports', 'artifacts', 'logs']
+        directories = ['models', 'plots', 'reports', 'artifacts']
+        if self.enable_logs:
+            directories.append('logs')
+        
         for dir_name in directories:
             (self.output_dir / dir_name).mkdir(parents=True, exist_ok=True)
     
-    def load_data(self, dataset: str = 'FD002') -> bool:
+    def load_data(self, dataset: str = 'FD001') -> bool:
         """Load NASA C-MAPSS dataset"""
         print(f"\n{'='*80}")
         print(f"STEP 1: Loading {dataset} dataset...")
@@ -159,11 +166,15 @@ class PredictiveMaintenancePipeline:
     def build_and_train_model(self, architecture: str = 'gru_lstm', 
                              epochs: int = 100, batch_size: int = None,
                              learning_rate: float = None, loss_type: str = 'mse',
-                             use_tensorboard: bool = True, track_gradients: bool = None) -> bool:
+                             use_tensorboard: bool = None, track_gradients: bool = None) -> bool:
         """Build and train model with architecture-specific optimizations"""
         print(f"\n{'='*80}")
         print(f"STEP 3: Building and training {architecture.upper()} model...")
         print(f"{'='*80}")
+
+        # Auto-disable tensorboard if logs are disabled
+        if use_tensorboard is None:
+            use_tensorboard = self.enable_logs
         
         if not hasattr(self, 'X_train_split'):
             print("❌ No preprocessed data available. Call preprocess_data() first.")
@@ -524,9 +535,13 @@ OUTPUT FILES
   • Plots: {self.output_dir}/plots/
   • Reports: {self.output_dir}/reports/
   • Artifacts: {self.output_dir}/artifacts/
-  • Logs: {self.output_dir}/logs/
-  • TensorBoard: tensorboard --logdir={self.output_dir}/logs/
+"""
 
+        if self.enable_logs:
+            report += f"  • Logs: {self.output_dir}/logs/\n"
+            report += f"  • TensorBoard: tensorboard --logdir={self.output_dir}/logs/\n"
+        
+        report += f"""
 {'='*80}
 PIPELINE STATUS: ✅ COMPLETED SUCCESSFULLY
 {'='*80}
@@ -620,7 +635,7 @@ def main():
     # Enhanced configuration for priority models
     config = {
         'data_path': 'data',
-        'datasets': ['FD004'],  # Start with FD002, then expand to others
+        'datasets': ['FD001','FD002','FD003','FD004'],  # Start with FD002, then expand to others
         
         # PRIORITY MODELS (Optimized for C-MAPSS)
         'priority_architectures': [
@@ -688,7 +703,8 @@ def main():
             
             pipeline = PredictiveMaintenancePipeline(
                 data_path=config['data_path'],
-                output_dir=output_dir
+                output_dir=output_dir,
+                enable_logs=False
             )
             
             try:
@@ -1083,11 +1099,12 @@ def run_quick_test():
     
     pipeline = PredictiveMaintenancePipeline(
         data_path='data',
-        output_dir='outputs/quick_test'
+        output_dir='outputs/quick_test',
+        enable_logs=False
     )
     
     results = pipeline.run_complete_pipeline(
-        dataset='FD002',
+        dataset='FD001',
         architecture='gru_lstm',  # Test with priority model
         sequence_length=30,  # Smaller for quick test
         epochs=20,  # Fewer epochs

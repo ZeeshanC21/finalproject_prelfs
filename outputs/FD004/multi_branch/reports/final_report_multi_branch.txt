@@ -1,0 +1,57 @@
+
+================================================================================
+PREDICTIVE MAINTENANCE PIPELINE - FINAL REPORT
+================================================================================
+Generated: 2025-10-22 22:05:08
+
+ARCHITECTURE: MULTI_BRANCH
+────────────────────────────────────────────────────────────────────────────────
+
+MODEL PERFORMANCE METRICS
+────────────────────────────────────────────────────────────────────────────────
+Primary Metrics:
+  • Validation RMSE: 25.25 cycles
+  • Validation MAE: 18.71 cycles
+  • R² Score: 0.6612
+  • NASA Score: 294.21
+
+Accuracy Within Tolerance:
+  • ±10 cycles: 44.21768707482993%
+  • ±20 cycles: 65.07936507936508%
+  • ±30 cycles: 77.55102040816327%
+
+Prediction Bias:
+  • Early Predictions: 41.950113378684804%
+  • Late Predictions: 58.049886621315196%
+  • Mean Error: 0.13402828607970085 cycles
+  • Std Error: 25.983955075602427 cycles
+
+────────────────────────────────────────────────────────────────────────────────
+TRAINING DETAILS
+────────────────────────────────────────────────────────────────────────────────
+  • Total Epochs: 41
+  • Best Epoch: 16
+  • Convergence Epoch: 16
+  • Early Stopped: True
+  • Training Time: 107.07 seconds
+  • Average Epoch Time: 2.61 seconds
+  • Model Parameters: 0
+
+Advanced Metrics:
+  • Final R² Score: 0.6412152172291681
+  • Pearson Correlation: 0.8104453389634217
+  • MASE: 0.7154914416231987
+  • Max Error: 123.7920594215393 cycles
+  • Median AE: 12.4906005859375 cycles
+
+────────────────────────────────────────────────────────────────────────────────
+OUTPUT FILES
+────────────────────────────────────────────────────────────────────────────────
+  • Models: outputs\FD004\multi_branch/models/
+  • Plots: outputs\FD004\multi_branch/plots/
+  • Reports: outputs\FD004\multi_branch/reports/
+  • Artifacts: outputs\FD004\multi_branch/artifacts/
+
+================================================================================
+PIPELINE STATUS: ✅ COMPLETED SUCCESSFULLY
+================================================================================

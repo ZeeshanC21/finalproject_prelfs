@@ -1,0 +1,57 @@
+
+================================================================================
+PREDICTIVE MAINTENANCE PIPELINE - FINAL REPORT
+================================================================================
+Generated: 2025-10-22 22:22:57
+
+ARCHITECTURE: LSTM_AUTOENCODER
+────────────────────────────────────────────────────────────────────────────────
+
+MODEL PERFORMANCE METRICS
+────────────────────────────────────────────────────────────────────────────────
+Primary Metrics:
+  • Validation RMSE: 23.55 cycles
+  • Validation MAE: 18.56 cycles
+  • R² Score: 0.7053
+  • NASA Score: 87.02
+
+Accuracy Within Tolerance:
+  • ±10 cycles: 27.43764172335601%
+  • ±20 cycles: 54.421768707483%
+  • ±30 cycles: 71.20181405895691%
+
+Prediction Bias:
+  • Early Predictions: 24.263038548752835%
+  • Late Predictions: 75.73696145124717%
+  • Mean Error: -13.361274499741812 cycles
+  • Std Error: 25.88039183801317 cycles
+
+────────────────────────────────────────────────────────────────────────────────
+TRAINING DETAILS
+────────────────────────────────────────────────────────────────────────────────
+  • Total Epochs: 120
+  • Best Epoch: 91
+  • Convergence Epoch: 91
+  • Early Stopped: False
+  • Training Time: 625.16 seconds
+  • Average Epoch Time: 5.21 seconds
+  • Model Parameters: 0
+
+Advanced Metrics:
+  • Final R² Score: 0.5492136033102659
+  • Pearson Correlation: 0.8080208874733618
+  • MASE: 0.8810768555262208
+  • Max Error: 117.59072208404541 cycles
+  • Median AE: 17.92077350616455 cycles
+
+────────────────────────────────────────────────────────────────────────────────
+OUTPUT FILES
+────────────────────────────────────────────────────────────────────────────────
+  • Models: outputs\FD004\lstm_autoencoder/models/
+  • Plots: outputs\FD004\lstm_autoencoder/plots/
+  • Reports: outputs\FD004\lstm_autoencoder/reports/
+  • Artifacts: outputs\FD004\lstm_autoencoder/artifacts/
+
+================================================================================
+PIPELINE STATUS: ✅ COMPLETED SUCCESSFULLY
+================================================================================
