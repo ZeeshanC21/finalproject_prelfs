@@ -42,7 +42,7 @@ class RealDataFlightSimulator:
     Replays actual test trajectories with controllable progression
     """
     
-    def __init__(self, dataset_type: str = "FD001", data_path: str = "../../data"):
+    def __init__(self, dataset_type: str = "FD001", data_path: str = "../data"):
         self.dataset_type = dataset_type
         self.data_path = Path(data_path)
         
@@ -233,11 +233,31 @@ class RealDataFlightSimulator:
     
     def apply_maintenance(self, engine: EngineState, 
                          recovery_amount: float = 30) -> EngineState:
-        """Apply maintenance - increases RUL"""
-        engine.current_rul = min(130, engine.current_rul + recovery_amount)
+        """
+        Apply maintenance - increases RUL but doesn't reset to 130
+        Simulates partial restoration based on current condition
+        """
+        # Calculate maximum recoverable RUL based on current state
+        if engine.current_rul < 20:
+            # Critical - major overhaul needed, higher recovery
+            max_recovery = 50
+        elif engine.current_rul < 50:
+            # Warning - significant maintenance
+            max_recovery = 40
+        else:
+            # Healthy - preventive maintenance
+            max_recovery = 30
+        
+        # Apply recovery but cap at reasonable maximum (not full 130)
+        actual_recovery = min(recovery_amount, max_recovery)
+        
+        # Never exceed 110 cycles after maintenance (engines don't become brand new)
+        engine.current_rul = min(110, engine.current_rul + actual_recovery)
+        
         engine.last_maintenance_cycle = engine.current_cycle
         engine.health_status = self._determine_health_status(engine.current_rul)
         engine.anomaly_detected = False
+        
         return engine
     
     def _determine_health_status(self, rul: float) -> str:

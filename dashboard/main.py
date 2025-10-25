@@ -15,6 +15,7 @@ import os
 
 # Add parent directory to path for imports
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+
 from data.real_data_flight_simulator import RealDataFlightSimulator as FlightSimulator, FlightMode, EngineState
 from core.model_manager import ModelManager
 
@@ -110,7 +111,7 @@ with st.sidebar:
     if st.button("🔄 Initialize Fleet", type="primary"):
         with st.spinner("Initializing fleet..."):
             # Initialize simulators
-            st.session_state.simulators[dataset_type] = FlightSimulator(dataset_type, data_path="../data")
+            st.session_state.simulators[dataset_type] = FlightSimulator(dataset_type)
             
             # Create fleet
             st.session_state.fleet[dataset_type] = {}
@@ -132,7 +133,7 @@ with st.sidebar:
             if st.session_state.model_manager is None:
                 st.session_state.model_manager = ModelManager(outputs_path="../outputs")
             
-            success = st.session_state.model_manager.load_model(dataset_type)
+            success = st.session_state.model_manager.load_models(dataset_type)
             if success:
                 st.session_state.models_loaded[dataset_type] = True
                 st.success(f"✅ Models loaded for {dataset_type}!")
@@ -278,6 +279,17 @@ with col1:
         help="Different flight modes affect degradation rate"
     )
     
+    # Show degradation info for selected mode
+    mode_info = {
+        "Normal Operations": {"rate": "~1x", "color": "🟢", "desc": "Standard degradation"},
+        "High-Stress Flight": {"rate": "~2x", "color": "🟡", "desc": "Accelerated wear"},
+        "Emergency Conditions": {"rate": "~3-4x", "color": "🔴", "desc": "Severe degradation"},
+        "Ground Idle": {"rate": "~0.3x", "color": "🔵", "desc": "Minimal wear"}
+    }
+    
+    info = mode_info[flight_mode]
+    st.info(f"{info['color']} **{info['rate']}** degradation rate - {info['desc']}")
+    
     flight_mode_map = {
         "Normal Operations": FlightMode.NORMAL,
         "High-Stress Flight": FlightMode.HIGH_STRESS,
@@ -372,13 +384,16 @@ with col2:
             ""
         )
     
-    # Sensor readings
-    with st.expander("📡 Live Sensor Readings", expanded=True):
-        sensor_df = pd.DataFrame([
-            {"Sensor": k, "Value": f"{v:.4f}"} 
-            for k, v in list(selected_engine.sensor_readings.items())[:10]
-        ])
-        st.dataframe(sensor_df, use_container_width=True, height=200)
+    # Additional metrics
+    with st.expander("📊 Additional Engine Metrics", expanded=False):
+        met_col1, met_col2, met_col3 = st.columns(3)
+        with met_col1:
+            st.metric("Operating Condition", selected_engine.operating_condition)
+        with met_col2:
+            st.metric("Dataset Type", selected_engine.dataset_type)
+        with met_col3:
+            cycles_since = selected_engine.current_cycle - selected_engine.last_maintenance_cycle
+            st.metric("Cycles Since Maintenance", cycles_since)
 
 # Model Predictions Section
 if dataset_type in st.session_state.models_loaded:
