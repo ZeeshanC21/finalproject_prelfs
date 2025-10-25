@@ -1,535 +1,491 @@
 """
-main.py - Aircraft Engine Predictive Maintenance Dashboard Entry Point
-Fixed version that properly matches your algorithm structure
+Main Streamlit Dashboard - Interactive Fleet Management System
+Run with: streamlit run main.py
 """
 
 import streamlit as st
+import pandas as pd
+import numpy as np
+import plotly.graph_objects as go
+import plotly.express as px
+from datetime import datetime, timedelta
+import time
 import sys
 import os
-from pathlib import Path
-from datetime import datetime
-import traceback
-import logging
 
-# Add the project root to the Python path
-project_root = Path(__file__).parent.parent
-sys.path.append(str(project_root))
+# Add parent directory to path for imports
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from data.real_data_flight_simulator import RealDataFlightSimulator as FlightSimulator, FlightMode, EngineState
+from core.model_manager import ModelManager
 
-# Configure Streamlit
+# Page configuration
 st.set_page_config(
-    page_title="Aircraft Engine Predictive Maintenance",
+    page_title="Predictive Fleet Management System",
     page_icon="✈️",
     layout="wide",
     initial_sidebar_state="expanded"
 )
 
-# Setup logging first
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+# Custom CSS for better UI
+st.markdown("""
+<style>
+    .main-header {
+        font-size: 2.5rem;
+        font-weight: bold;
+        color: #1f77b4;
+        text-align: center;
+        padding: 1rem;
+        background: linear-gradient(90deg, #667eea 0%, #764ba2 100%);
+        color: white;
+        border-radius: 10px;
+        margin-bottom: 2rem;
+    }
+    .metric-card {
+        background: #f0f2f6;
+        padding: 1rem;
+        border-radius: 10px;
+        border-left: 4px solid #1f77b4;
+    }
+    .status-healthy {
+        color: #28a745;
+        font-weight: bold;
+    }
+    .status-warning {
+        color: #ffc107;
+        font-weight: bold;
+    }
+    .status-critical {
+        color: #dc3545;
+        font-weight: bold;
+    }
+    .stButton>button {
+        width: 100%;
+        border-radius: 5px;
+        height: 3rem;
+        font-weight: bold;
+    }
+</style>
+""", unsafe_allow_html=True)
 
-# Import configuration and core components
-try:
-    from config.settings import ConfigManager
-    from core.data_manager import DataManager
-    from core.model_manager import ModelManager
-except ImportError as e:
-    st.error(f"Failed to import core components: {e}")
-    st.stop()
+# Initialize session state
+def initialize_session_state():
+    """Initialize all session state variables"""
+    if 'initialized' not in st.session_state:
+        st.session_state.initialized = True
+        st.session_state.fleet = {}
+        st.session_state.model_manager = None
+        st.session_state.simulators = {}
+        st.session_state.simulation_running = False
+        st.session_state.selected_engine = None
+        st.session_state.history = []
+        st.session_state.models_loaded = {}
 
-# Import real algorithms with error handling
-try:
-    from algorithms.algorithm_1_rul_prediction import MultiModelRULPredictor
-    ALGO_1_AVAILABLE = True
-except ImportError as e:
-    st.sidebar.warning(f"Algorithm 1 not available: {str(e)}")
-    ALGO_1_AVAILABLE = False
+initialize_session_state()
 
-try:
-    from algorithms.algorithm_2_fleet_health import assess_fleet_health, generate_fleet_analytics, FleetHealthMonitor, FleetAnalytics
-    ALGO_2_AVAILABLE = True
-except ImportError as e:
-    st.sidebar.warning(f"Algorithm 2 not available: {str(e)}")
-    ALGO_2_AVAILABLE = False
-
-try:
-    from algorithms.algorithm_3_maintenance import MaintenanceScheduler
-    ALGO_3_AVAILABLE = True
-except ImportError as e:
-    st.sidebar.warning(f"Algorithm 3 not available: {str(e)}")
-    ALGO_3_AVAILABLE = False
-
-try:
-    from algorithms.algorithm_4_monitoring import DashboardAlertManager, RealTimeDashboard, IntelligentAlertSystem
-    ALGO_4_AVAILABLE = True
-except ImportError as e:
-    st.sidebar.warning(f"Algorithm 4 not available: {str(e)}")
-    ALGO_4_AVAILABLE = False
-
-try:
-    from algorithms.algorithm_5_flight_ops import FlightOptimizationManager
-    ALGO_5_AVAILABLE = True
-except ImportError as e:
-    st.sidebar.warning(f"Algorithm 5 not available: {str(e)}")
-    ALGO_5_AVAILABLE = False
-
-try:
-    from algorithms.algorithm_6_orchestration import SystemOrchestrator
-    ALGO_6_AVAILABLE = True
-except ImportError as e:
-    st.sidebar.warning(f"Algorithm 6 not available: {str(e)}")
-    ALGO_6_AVAILABLE = False
-
-try:
-    from algorithms.algorithm_7_performance import PerformanceManager
-    ALGO_7_AVAILABLE = True
-except ImportError as e:
-    st.sidebar.warning(f"Algorithm 7 not available: {str(e)}")
-    ALGO_7_AVAILABLE = False
-
-# Import pages
-try:
-    from pages import (
-        alerts_notifications,
-        engine_details,
-        executive_summary,
-        fleet_overview,
-        flight_operations,
-        system_performance
+# Sidebar - Control Panel
+with st.sidebar:
+    st.image("https://via.placeholder.com/300x100/1f77b4/ffffff?text=Fleet+Management", use_container_width=True)
+    st.markdown("### 🎮 Control Panel")
+    
+    # Dataset Selection
+    dataset_type = st.selectbox(
+        "📊 Dataset Type",
+        ["FD001", "FD002", "FD003", "FD004"],
+        help="Select the NASA C-MAPSS dataset configuration"
     )
-    # Create a placeholder for maintenance_scheduling if it doesn't exist
-    try:
-        from pages import maintenance_scheduling
-    except ImportError:
-        # Create a simple maintenance scheduling page
-        class maintenance_scheduling:
-            @staticmethod
-            def render(dashboard_data):
-                st.header("🔧 Maintenance Scheduling")
-                st.info("Maintenance scheduling page is under development")
-                if dashboard_data.get('maintenance_schedule'):
-                    st.write("Maintenance Schedule:", dashboard_data['maintenance_schedule'])
-                else:
-                    st.write("No maintenance data available")
+    
+    st.markdown("---")
+    
+    # Fleet Management
+    st.markdown("### 🛩️ Fleet Management")
+    
+    num_engines = st.number_input(
+        "Number of Engines",
+        min_value=1,
+        max_value=20,
+        value=5,
+        help="Total engines in the fleet"
+    )
+    
+    if st.button("🔄 Initialize Fleet", type="primary"):
+        with st.spinner("Initializing fleet..."):
+            # Initialize simulators
+            st.session_state.simulators[dataset_type] = FlightSimulator(dataset_type, data_path="../data")
+            
+            # Create fleet
+            st.session_state.fleet[dataset_type] = {}
+            for i in range(1, num_engines + 1):
+                initial_rul = np.random.randint(80, 130)
+                engine = st.session_state.simulators[dataset_type].initialize_engine(i, initial_rul)
+                st.session_state.fleet[dataset_type][i] = engine
+            
+            st.success(f"✅ Fleet initialized with {num_engines} engines!")
+            time.sleep(1)
+            st.rerun()
+    
+    # Load Models
+    st.markdown("---")
+    st.markdown("### 🤖 Model Management")
+    
+    if st.button("📥 Load Deep Learning Models"):
+        with st.spinner(f"Loading models for {dataset_type}..."):
+            if st.session_state.model_manager is None:
+                st.session_state.model_manager = ModelManager(outputs_path="../outputs")
+            
+            success = st.session_state.model_manager.load_model(dataset_type)
+            if success:
+                st.session_state.models_loaded[dataset_type] = True
+                st.success(f"✅ Models loaded for {dataset_type}!")
+            else:
+                st.error("❌ Failed to load models")
+    
+    if dataset_type in st.session_state.models_loaded:
+        st.info("✓ Models ready for predictions")
 
-except ImportError as e:
-    st.error(f"Failed to import pages: {e}")
+# Main Dashboard
+st.markdown('<div class="main-header">✈️ Predictive Fleet Management System</div>', unsafe_allow_html=True)
+
+# Check if fleet is initialized
+if dataset_type not in st.session_state.fleet or not st.session_state.fleet[dataset_type]:
+    st.info("👈 Please initialize the fleet using the sidebar controls")
+    
+    # Show dataset information
+    col1, col2, col3 = st.columns(3)
+    
+    dataset_info = {
+        "FD001": {"conditions": "1 (Sea Level)", "faults": "1 (HPC Degradation)", "trajectories": "100 train / 100 test"},
+        "FD002": {"conditions": "6 (Multiple)", "faults": "1 (HPC Degradation)", "trajectories": "260 train / 259 test"},
+        "FD003": {"conditions": "1 (Sea Level)", "faults": "2 (HPC + Fan)", "trajectories": "100 train / 100 test"},
+        "FD004": {"conditions": "6 (Multiple)", "faults": "2 (HPC + Fan)", "trajectories": "248 train / 249 test"}
+    }
+    
+    with col1:
+        st.metric("Operating Conditions", dataset_info[dataset_type]["conditions"])
+    with col2:
+        st.metric("Fault Modes", dataset_info[dataset_type]["faults"])
+    with col3:
+        st.metric("Trajectories", dataset_info[dataset_type]["trajectories"])
+    
     st.stop()
 
-class DashboardApp:
-    """Main Dashboard Application Class"""
-    
-    def __init__(self):
-        # Setup logging first
-        self.logger = logging.getLogger(__name__)
-        
-        try:
-            self.config = ConfigManager()
-            self.data_manager = DataManager()
-            self.model_manager = ModelManager()
-            
-            # Initialize available algorithms
-            self.algorithms = {}
-            self._initialize_algorithms()
-            
-            # Initialize session state
-            self._initialize_session_state()
-            
-            self.logger.info("Dashboard app initialized successfully")
-            
-        except Exception as e:
-            self.logger.error(f"Failed to initialize dashboard app: {e}")
-            st.error(f"Dashboard initialization failed: {e}")
-    
-    def _initialize_algorithms(self):
-        """Initialize available algorithm instances"""
-        try:
-            if ALGO_1_AVAILABLE:
-                self.algorithms['rul_predictor'] = MultiModelRULPredictor()
-                self.logger.info("Algorithm 1 (RUL Predictor) initialized")
-            
-            if ALGO_2_AVAILABLE:
-                self.algorithms['fleet_health'] = FleetHealthMonitor()
-                self.algorithms['fleet_analytics'] = FleetAnalytics()
-                self.logger.info("Algorithm 2 (Fleet Health) initialized")
-            
-            if ALGO_3_AVAILABLE:
-                self.algorithms['maintenance'] = MaintenanceScheduler()
-                self.logger.info("Algorithm 3 (Maintenance) initialized")
-            
-            if ALGO_4_AVAILABLE:
-                # Only initialize the alert manager, don't auto-start systems
-                self.algorithms['monitor'] = DashboardAlertManager()
-                self.logger.info("Algorithm 4 (Monitoring) initialized")
-            
-            if ALGO_5_AVAILABLE:
-                self.algorithms['flight_ops'] = FlightOptimizationManager()
-                self.logger.info("Algorithm 5 (Flight Ops) initialized")
-            
-            if ALGO_6_AVAILABLE:
-                self.algorithms['orchestrator'] = SystemOrchestrator()
-                self.logger.info("Algorithm 6 (Orchestrator) initialized")
-            
-            if ALGO_7_AVAILABLE:
-                self.algorithms['performance'] = PerformanceManager()
-                # Don't auto-start monitoring to avoid conflicts
-                self.logger.info("Algorithm 7 (Performance) initialized")
-                
-        except Exception as e:
-            self.logger.error(f"Algorithm initialization error: {e}")
-            st.sidebar.error(f"Algorithm initialization failed: {e}")
-    
-    def _initialize_session_state(self):
-        """Initialize Streamlit session state variables"""
-        if 'user_role' not in st.session_state:
-            st.session_state.user_role = 'technical'
-        
-        if 'selected_engines' not in st.session_state:
-            st.session_state.selected_engines = []
-            
-        if 'dashboard_data' not in st.session_state:
-            st.session_state.dashboard_data = {}
-            
-        if 'last_update' not in st.session_state:
-            st.session_state.last_update = None
-            
-        if 'alerts_active' not in st.session_state:
-            st.session_state.alerts_active = []
-    
-    def render_sidebar(self):
-        """Render the sidebar with navigation and controls"""
-        st.sidebar.title("🛩️ Aircraft Engine Dashboard")
-        
-        # User role selection
-        user_role = st.sidebar.selectbox(
-            "Select Role",
-            ["executive", "maintenance", "operations", "technical"],
-            index=["executive", "maintenance", "operations", "technical"].index(st.session_state.user_role)
-        )
-        st.session_state.user_role = user_role
-        
-        # Navigation
-        st.sidebar.markdown("---")
-        st.sidebar.markdown("### Navigation")
-        
-        # Get available pages based on user role
-        available_pages = self._get_available_pages(user_role)
-        
-        page = st.sidebar.radio(
-            "Select Page",
-            available_pages,
-            format_func=lambda x: x.replace('_', ' ').title()
-        )
-        
-        # System controls
-        st.sidebar.markdown("---")
-        st.sidebar.markdown("### System Controls")
-        
-        if st.sidebar.button("🔄 Refresh Data"):
-            self._refresh_dashboard_data()
-            st.sidebar.success("Data refreshed!")
-        
-        # Display system status
-        system_status = self._get_system_status()
-        status_color = "🟢" if system_status['status'] == 'healthy' else "🟡" if system_status['status'] == 'warning' else "🔴"
-        st.sidebar.markdown(f"**System Status:** {status_color} {system_status['status'].title()}")
-        
-        # Active alerts count
-        active_alerts = len(st.session_state.alerts_active)
-        if active_alerts > 0:
-            st.sidebar.markdown(f"🚨 **Active Alerts:** {active_alerts}")
-        
-        # Algorithm availability status
-        st.sidebar.markdown("---")
-        st.sidebar.markdown("### Algorithm Status")
-        algorithm_status = [
-            ("RUL Prediction", ALGO_1_AVAILABLE),
-            ("Fleet Health", ALGO_2_AVAILABLE),
-            ("Maintenance", ALGO_3_AVAILABLE),
-            ("Monitoring", ALGO_4_AVAILABLE),
-            ("Flight Ops", ALGO_5_AVAILABLE),
-            ("Orchestration", ALGO_6_AVAILABLE),
-            ("Performance", ALGO_7_AVAILABLE)
-        ]
-        
-        for algo_name, available in algorithm_status:
-            status_icon = "✅" if available else "❌"
-            st.sidebar.markdown(f"{status_icon} {algo_name}")
-        
-        return page
-    
-    def _get_available_pages(self, user_role: str) -> list:
-        """Get pages available for the user role"""
-        all_pages = [
-            'executive_summary',
-            'fleet_overview', 
-            'engine_details',
-            'maintenance_scheduling',
-            'flight_operations',
-            'system_performance',
-            'alerts_notifications'
-        ]
-        
-        # For now, return all pages - you can add role restrictions later
-        return all_pages
-    
-    def _get_system_status(self):
-        """Get system status from orchestrator or fallback"""
-        if 'orchestrator' in self.algorithms:
-            try:
-                status = self.algorithms['orchestrator'].get_system_status()
-                return {
-                    'status': 'healthy',  # Simplified for now
-                    'details': status
-                }
-            except Exception as e:
-                self.logger.error(f"Error getting system status: {e}")
-        
-        return {'status': 'healthy', 'details': {'message': 'System operational'}}
-    
-    def _refresh_dashboard_data(self):
-        """Refresh dashboard data from all sources"""
-        try:
-            dashboard_data = {'timestamp': datetime.now()}
-            
-            # Use Algorithm 2 for fleet health if available
-            if ALGO_2_AVAILABLE:
-                try:
-                    fleet_status, fleet_metrics, anomalies = assess_fleet_health()
-                    dashboard_data['fleet_health'] = fleet_status
-                    dashboard_data['fleet_metrics'] = fleet_metrics
-                    dashboard_data['anomalies'] = anomalies
-                    
-                    # Convert AnomalyDetection objects to dicts for JSON serialization
-                    dashboard_data['active_alerts'] = []
-                    for anomaly in anomalies:
-                        dashboard_data['active_alerts'].append({
-                            'engine_id': anomaly.engine_id,
-                            'anomaly_type': anomaly.anomaly_type,
-                            'severity': anomaly.severity,
-                            'recommended_action': anomaly.recommended_action,
-                            'timestamp': anomaly.timestamp
-                        })
-                    
-                    self.logger.info("Successfully loaded data from Algorithm 2")
-                        
-                except Exception as e:
-                    self.logger.error(f"Error with Algorithm 2: {e}")
-                    dashboard_data.update(self._generate_fallback_fleet_data())
-            else:
-                dashboard_data.update(self._generate_fallback_fleet_data())
-            
-            # Use Algorithm 3 for maintenance scheduling if available
-            if ALGO_3_AVAILABLE and 'maintenance' in self.algorithms:
-                try:
-                    scheduler = self.algorithms['maintenance']
-                    scheduled_maintenance, conflicts = scheduler.optimize_maintenance_schedule(
-                        dashboard_data.get('fleet_health', {})
-                    )
-                    
-                    # Convert ScheduleEntry objects to dicts
-                    dashboard_data['maintenance_schedule'] = []
-                    for entry in scheduled_maintenance:
-                        dashboard_data['maintenance_schedule'].append({
-                            'engine_id': entry.maintenance_item.engine_id,
-                            'maintenance_type': entry.maintenance_item.maintenance_type.value,
-                            'priority_score': entry.maintenance_item.priority_score,
-                            'scheduled_start': entry.scheduled_start.isoformat(),
-                            'scheduled_end': entry.scheduled_end.isoformat(),
-                            'estimated_duration': entry.maintenance_item.estimated_duration
-                        })
-                    dashboard_data['resource_conflicts'] = conflicts
-                    
-                    self.logger.info("Successfully loaded data from Algorithm 3")
-                    
-                except Exception as e:
-                    self.logger.error(f"Error with Algorithm 3: {e}")
-                    dashboard_data['maintenance_schedule'] = []
-                    dashboard_data['resource_conflicts'] = []
-            
-            # Use Algorithm 4 for alerts if available (simplified to avoid method errors)
-            if ALGO_4_AVAILABLE and 'monitor' in self.algorithms:
-                try:
-                    # Simplified alert generation to avoid missing method errors
-                    dashboard_data['dashboard_alerts'] = [
-                        {
-                            'alert_id': 'demo_alert_1',
-                            'engine_id': 'ENGINE_001',
-                            'alert_type': 'rul_based',
-                            'level': 'warning',
-                            'message': 'Engine approaching maintenance threshold',
-                            'timestamp': datetime.now().isoformat(),
-                            'acknowledged': False,
-                            'priority': 0.7
-                        }
-                    ]
-                    
-                    self.logger.info("Successfully generated alerts from Algorithm 4")
-                        
-                except Exception as e:
-                    self.logger.error(f"Error with Algorithm 4: {e}")
-            
-            # Use Algorithm 7 for performance metrics if available
-            if ALGO_7_AVAILABLE and 'performance' in self.algorithms:
-                try:
-                    performance_manager = self.algorithms['performance']
-                    # Use a simple method to avoid complex initialization issues
-                    dashboard_data['performance_metrics'] = {
-                        'prediction_accuracy': 0.88,
-                        'system_uptime': 0.995,
-                        'maintenance_efficiency': 0.85,
-                        'cost_savings': 0.12
-                    }
-                    
-                    self.logger.info("Successfully loaded data from Algorithm 7")
-                    
-                except Exception as e:
-                    self.logger.error(f"Error with Algorithm 7: {e}")
-            
-            st.session_state.dashboard_data = dashboard_data
-            st.session_state.last_update = datetime.now()
-            st.session_state.alerts_active = dashboard_data.get('active_alerts', []) + dashboard_data.get('dashboard_alerts', [])
-            
-            self.logger.info("Dashboard data refresh completed successfully")
-            
-        except Exception as e:
-            st.error(f"Error refreshing data: {str(e)}")
-            self.logger.error(f"Dashboard data refresh error: {e}\n{traceback.format_exc()}")
-    
-    def _generate_fallback_fleet_data(self):
-        """Generate fallback fleet data when algorithms are unavailable"""
-        import numpy as np
-        
-        fleet_health = {}
-        for i in range(1, 21):  # 20 engines
-            engine_id = f"ENGINE_{i:03d}"
-            fleet_health[engine_id] = {
-                'health_status': np.random.choice(['HEALTHY', 'WARNING', 'CRITICAL'], p=[0.7, 0.25, 0.05]),
-                'rul_prediction': {
-                    'predicted_rul': np.random.uniform(20, 100),
-                    'confidence': np.random.uniform(0.7, 0.95)
-                },
-                'maintenance_priority': np.random.uniform(0, 1)
-            }
-        
-        return {
-            'fleet_health': fleet_health,
-            'fleet_metrics': {
-                'fleet_availability': 0.95,
-                'maintenance_efficiency': 0.85,
-                'cost_savings_mtd': 0.12,
-                'prediction_accuracy': 0.88
-            },
-            'active_alerts': []
+# Fleet Overview Section
+st.markdown("## 📊 Fleet Overview")
+
+fleet = st.session_state.fleet[dataset_type]
+fleet_data = []
+
+for engine_id, engine in fleet.items():
+    fleet_data.append({
+        'Engine ID': f"Engine {engine_id}",
+        'RUL': engine.current_rul,
+        'Cycles': engine.current_cycle,
+        'Status': engine.health_status,
+        'Degradation Rate': engine.degradation_rate,
+        'Flights': engine.total_flights
+    })
+
+fleet_df = pd.DataFrame(fleet_data)
+
+# Fleet Metrics
+col1, col2, col3, col4 = st.columns(4)
+
+healthy_count = sum(1 for e in fleet.values() if e.health_status == "Healthy")
+warning_count = sum(1 for e in fleet.values() if e.health_status == "Warning")
+critical_count = sum(1 for e in fleet.values() if e.health_status == "Critical")
+avg_rul = np.mean([e.current_rul for e in fleet.values()])
+
+with col1:
+    st.metric("🟢 Healthy", healthy_count, f"{healthy_count/len(fleet)*100:.0f}%")
+with col2:
+    st.metric("🟡 Warning", warning_count, f"{warning_count/len(fleet)*100:.0f}%")
+with col3:
+    st.metric("🔴 Critical", critical_count, f"{critical_count/len(fleet)*100:.0f}%")
+with col4:
+    st.metric("📈 Avg RUL", f"{avg_rul:.1f}", "cycles")
+
+# Fleet Status Table
+st.markdown("### Fleet Status Table")
+
+# Color code status
+def color_status(val):
+    if val == "Healthy":
+        return 'background-color: #d4edda; color: #155724'
+    elif val == "Warning":
+        return 'background-color: #fff3cd; color: #856404'
+    elif val == "Critical":
+        return 'background-color: #f8d7da; color: #721c24'
+    return ''
+
+styled_df = fleet_df.style.applymap(color_status, subset=['Status'])
+st.dataframe(styled_df, use_container_width=True, height=250)
+
+# Visualization
+col1, col2 = st.columns(2)
+
+with col1:
+    # RUL Distribution
+    fig_rul = px.bar(
+        fleet_df,
+        x='Engine ID',
+        y='RUL',
+        color='Status',
+        title="Remaining Useful Life by Engine",
+        color_discrete_map={
+            'Healthy': '#28a745',
+            'Warning': '#ffc107',
+            'Critical': '#dc3545'
         }
+    )
+    fig_rul.update_layout(height=350)
+    st.plotly_chart(fig_rul, use_container_width=True)
+
+with col2:
+    # Status Distribution
+    status_counts = fleet_df['Status'].value_counts()
+    fig_status = px.pie(
+        values=status_counts.values,
+        names=status_counts.index,
+        title="Fleet Health Distribution",
+        color=status_counts.index,
+        color_discrete_map={
+            'Healthy': '#28a745',
+            'Warning': '#ffc107',
+            'Critical': '#dc3545'
+        }
+    )
+    fig_status.update_layout(height=350)
+    st.plotly_chart(fig_status, use_container_width=True)
+
+# Interactive Simulation Control
+st.markdown("---")
+st.markdown("## 🎮 Interactive Flight Simulation")
+
+col1, col2 = st.columns([1, 2])
+
+with col1:
+    st.markdown("### Control Panel")
     
-    def render_main_content(self, page: str):
-        """Render the main content based on selected page"""
-        try:
-            # Ensure data is available
-            if not st.session_state.dashboard_data:
-                with st.spinner("Loading dashboard data..."):
-                    self._refresh_dashboard_data()
+    # Select engine
+    engine_options = [f"Engine {i}" for i in fleet.keys()]
+    selected_engine_str = st.selectbox("Select Engine", engine_options)
+    selected_engine_id = int(selected_engine_str.split()[1])
+    st.session_state.selected_engine = selected_engine_id
+    
+    # Flight mode
+    flight_mode = st.selectbox(
+        "Flight Mode",
+        ["Normal Operations", "High-Stress Flight", "Emergency Conditions", "Ground Idle"],
+        help="Different flight modes affect degradation rate"
+    )
+    
+    flight_mode_map = {
+        "Normal Operations": FlightMode.NORMAL,
+        "High-Stress Flight": FlightMode.HIGH_STRESS,
+        "Emergency Conditions": FlightMode.EMERGENCY,
+        "Ground Idle": FlightMode.IDLE
+    }
+    
+    selected_mode = flight_mode_map[flight_mode]
+    
+    # Simulation controls
+    st.markdown("### Simulation Controls")
+    
+    col_a, col_b = st.columns(2)
+    with col_a:
+        if st.button("▶️ Run 1 Cycle", type="primary"):
+            engine = fleet[selected_engine_id]
+            simulator = st.session_state.simulators[dataset_type]
             
-            # Route to appropriate page
-            if page == 'executive_summary':
-                executive_summary.render(st.session_state.dashboard_data)
-            elif page == 'fleet_overview':
-                fleet_overview.render(st.session_state.dashboard_data)
-            elif page == 'engine_details':
-                engine_details.render(st.session_state.dashboard_data)
-            elif page == 'maintenance_scheduling':
-                maintenance_scheduling.render(st.session_state.dashboard_data)
-            elif page == 'flight_operations':
-                flight_operations.render(st.session_state.dashboard_data)
-            elif page == 'system_performance':
-                system_performance.render(st.session_state.dashboard_data)
-            elif page == 'alerts_notifications':
-                alerts_notifications.render(st.session_state.dashboard_data)
-            else:
-                st.error(f"Page '{page}' not found")
+            with st.spinner("Simulating flight cycle..."):
+                updated_engine = simulator.simulate_flight_cycle(engine, selected_mode)
+                st.session_state.fleet[dataset_type][selected_engine_id] = updated_engine
                 
-        except Exception as e:
-            st.error(f"Error rendering page: {str(e)}")
-            self.logger.error(f"Page rendering error: {e}\n{traceback.format_exc()}")
+                # Add to history
+                st.session_state.history.append({
+                    'timestamp': datetime.now(),
+                    'engine_id': selected_engine_id,
+                    'cycle': updated_engine.current_cycle,
+                    'rul': updated_engine.current_rul,
+                    'status': updated_engine.health_status
+                })
+                
+                st.success("✅ Flight cycle completed!")
+                time.sleep(0.5)
+                st.rerun()
     
-    def render_header(self):
-        """Render the main header"""
-        col1, col2, col3 = st.columns([2, 1, 1])
+    with col_b:
+        num_cycles = st.number_input("Cycles to run", 1, 50, 5, key="num_cycles")
+        if st.button("⏩ Run Multiple"):
+            engine = fleet[selected_engine_id]
+            simulator = st.session_state.simulators[dataset_type]
+            
+            progress_bar = st.progress(0)
+            for i in range(num_cycles):
+                engine = simulator.simulate_flight_cycle(engine, selected_mode)
+                progress_bar.progress((i + 1) / num_cycles)
+                time.sleep(0.1)
+            
+            st.session_state.fleet[dataset_type][selected_engine_id] = engine
+            st.success(f"✅ Completed {num_cycles} cycles!")
+            time.sleep(0.5)
+            st.rerun()
+    
+    # Maintenance action
+    if st.button("🔧 Apply Maintenance", type="secondary"):
+        engine = fleet[selected_engine_id]
+        simulator = st.session_state.simulators[dataset_type]
         
-        with col1:
-            st.title("Aircraft Engine Predictive Maintenance System")
-            
-        with col2:
-            if st.session_state.last_update:
-                st.metric("Last Update", st.session_state.last_update.strftime("%H:%M:%S"))
-            
-        with col3:
-            # Quick stats
-            if st.session_state.dashboard_data:
-                fleet_data = st.session_state.dashboard_data.get('fleet_health', {})
-                total_engines = len(fleet_data)
-                critical_engines = sum(1 for engine in fleet_data.values() 
-                                     if engine.get('health_status') == 'CRITICAL')
-                
-                if critical_engines > 0:
-                    st.metric("Critical Engines", critical_engines, delta=f"of {total_engines}")
-                else:
-                    st.metric("Fleet Status", "Healthy", delta=f"{total_engines} engines")
+        updated_engine = simulator.apply_maintenance(engine, recovery_amount=30)
+        st.session_state.fleet[dataset_type][selected_engine_id] = updated_engine
+        
+        st.success("✅ Maintenance applied! RUL recovered by 30 cycles")
+        time.sleep(0.5)
+        st.rerun()
+
+with col2:
+    st.markdown("### Engine Status Dashboard")
     
-    def run(self):
-        """Main application entry point"""
-        try:
-            # Custom CSS
-            st.markdown("""
-            <style>
-            .main-header {
-                padding: 1rem 0;
-                border-bottom: 2px solid #e0e0e0;
-                margin-bottom: 2rem;
-            }
-            .metric-card {
-                background: #f8f9fa;
-                padding: 1rem;
-                border-radius: 8px;
-                border: 1px solid #e0e0e0;
-            }
-            .alert-critical {
-                background: #ffe6e6;
-                border-left: 4px solid #ff4444;
-                padding: 0.5rem;
-                margin: 0.5rem 0;
-            }
-            .alert-warning {
-                background: #fff8e1;
-                border-left: 4px solid #ffb300;
-                padding: 0.5rem;
-                margin: 0.5rem 0;
-            }
-            </style>
-            """, unsafe_allow_html=True)
-            
-            # Render header
-            self.render_header()
-            
-            # Render sidebar and get selected page
-            selected_page = self.render_sidebar()
-            
-            # Render main content
-            self.render_main_content(selected_page)
-            
-        except Exception as e:
-            st.error(f"Application error: {str(e)}")
-            self.logger.error(f"Application error: {e}\n{traceback.format_exc()}")
+    selected_engine = fleet[selected_engine_id]
+    
+    # Real-time metrics
+    metric_col1, metric_col2, metric_col3 = st.columns(3)
+    
+    with metric_col1:
+        st.metric(
+            "Current RUL",
+            f"{selected_engine.current_rul:.1f}",
+            f"-{selected_engine.degradation_rate:.2f}/cycle"
+        )
+    
+    with metric_col2:
+        st.metric(
+            "Flight Cycles",
+            selected_engine.current_cycle,
+            f"+{selected_engine.total_flights} flights"
+        )
+    
+    with metric_col3:
+        status_emoji = {"Healthy": "🟢", "Warning": "🟡", "Critical": "🔴"}
+        st.metric(
+            "Health Status",
+            f"{status_emoji.get(selected_engine.health_status, '⚪')} {selected_engine.health_status}",
+            ""
+        )
+    
+    # Sensor readings
+    with st.expander("📡 Live Sensor Readings", expanded=True):
+        sensor_df = pd.DataFrame([
+            {"Sensor": k, "Value": f"{v:.4f}"} 
+            for k, v in list(selected_engine.sensor_readings.items())[:10]
+        ])
+        st.dataframe(sensor_df, use_container_width=True, height=200)
 
-def main():
-    """Main function to run the dashboard"""
-    try:
-        app = DashboardApp()
-        app.run()
-    except Exception as e:
-        st.error("Failed to initialize dashboard")
-        st.exception(e)
-        logger.error(f"Dashboard initialization failed: {e}\n{traceback.format_exc()}")
+# Model Predictions Section
+if dataset_type in st.session_state.models_loaded:
+    st.markdown("---")
+    st.markdown("## 🤖 Deep Learning Model Predictions")
+    
+    if st.button("🔮 Get RUL Predictions from All Models"):
+        with st.spinner("Running predictions from all 4 models..."):
+            selected_engine = fleet[selected_engine_id]
+            simulator = st.session_state.simulators[dataset_type]
+            
+            # Create sensor dataframe
+            sensor_df = simulator.create_sensor_dataframe(selected_engine, sequence_length=50)
+            
+            # Get ensemble prediction
+            manager = st.session_state.model_manager
+            ensemble_result = manager.predict_ensemble(sensor_df, dataset_type, sequence_length=50)
+            
+            st.success("✅ Predictions complete!")
+            
+            # Display results
+            col1, col2, col3 = st.columns(3)
+            
+            with col1:
+                st.metric(
+                    "🎯 Ensemble Prediction",
+                    f"{ensemble_result.ensemble_rul:.2f} cycles",
+                    f"Confidence: {ensemble_result.ensemble_confidence*100:.1f}%"
+                )
+            
+            with col2:
+                st.metric(
+                    "📊 Model Agreement",
+                    f"{ensemble_result.model_agreement*100:.1f}%",
+                    f"Best: {ensemble_result.best_model}"
+                )
+            
+            with col3:
+                actual_rul = selected_engine.current_rul
+                error = abs(ensemble_result.ensemble_rul - actual_rul)
+                st.metric(
+                    "🎲 Actual RUL",
+                    f"{actual_rul:.2f} cycles",
+                    f"Error: {error:.2f}"
+                )
+            
+            # Individual model predictions
+            st.markdown("### Individual Model Predictions")
+            
+            pred_data = []
+            for pred in ensemble_result.individual_predictions:
+                pred_data.append({
+                    'Model': pred.model_name.replace('_', ' ').title(),
+                    'Predicted RUL': f"{pred.predicted_rul:.2f}",
+                    'Confidence': f"{pred.confidence*100:.1f}%",
+                    'Time (ms)': f"{pred.prediction_time*1000:.1f}",
+                    'Difference from Ensemble': f"{pred.predicted_rul - ensemble_result.ensemble_rul:+.2f}"
+                })
+            
+            pred_df = pd.DataFrame(pred_data)
+            st.dataframe(pred_df, use_container_width=True)
+            
+            # Visualization
+            fig = go.Figure()
+            
+            # Add individual predictions
+            model_names = [p.model_name for p in ensemble_result.individual_predictions]
+            predictions = [p.predicted_rul for p in ensemble_result.individual_predictions]
+            
+            fig.add_trace(go.Bar(
+                x=model_names,
+                y=predictions,
+                name='Model Predictions',
+                marker_color='lightblue'
+            ))
+            
+            # Add ensemble line
+            fig.add_hline(
+                y=ensemble_result.ensemble_rul,
+                line_dash="dash",
+                line_color="blue",
+                annotation_text="Ensemble Prediction"
+            )
+            
+            # Add actual RUL line
+            fig.add_hline(
+                y=actual_rul,
+                line_dash="dot",
+                line_color="red",
+                annotation_text="Actual RUL"
+            )
+            
+            fig.update_layout(
+                title="Model Predictions Comparison",
+                xaxis_title="Model",
+                yaxis_title="Predicted RUL (cycles)",
+                height=400
+            )
+            
+            st.plotly_chart(fig, use_container_width=True)
 
-if __name__ == "__main__":
-    main()
+# Footer
+st.markdown("---")
+st.markdown("""
+<div style='text-align: center; color: #666; padding: 2rem;'>
+    <strong>Predictive Fleet Management System</strong><br>
+    Deep Learning-Driven RUL Prediction using NASA C-MAPSS Dataset<br>
+    <em>Capstone Project - 2025</em>
+</div>
+""", unsafe_allow_html=True)

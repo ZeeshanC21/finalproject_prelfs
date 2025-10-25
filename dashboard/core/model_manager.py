@@ -1,393 +1,381 @@
 """
-core/model_manager.py - Model Loading and Management
-
-Handles loading and managing trained models for RUL prediction,
-model ensemble operations, and prediction confidence scoring.
+core/model_manager.py - Compatible Model Manager
+Works with both old and new dashboard code
 """
 
 import numpy as np
 import pandas as pd
 import os
-import json
-import pickle
+import joblib
 from pathlib import Path
-from typing import Dict, List, Tuple, Optional, Any, Union
+from typing import Dict, List, Optional, Any
+from dataclasses import dataclass
 import logging
-from datetime import datetime
 
-from config.settings import config
-
-# Try to import TensorFlow/Keras
+# Try to import TensorFlow
 try:
     import tensorflow as tf
-    from tensorflow import keras
     HAS_TF = True
 except ImportError:
     HAS_TF = False
+    print("Warning: TensorFlow not available")
+
+@dataclass
+class ModelPrediction:
+    """Container for model prediction results"""
+    model_name: str
+    predicted_rul: float
+    confidence: float
+    prediction_time: float
+
+@dataclass
+class EnsemblePrediction:
+    """Container for ensemble prediction results"""
+    ensemble_rul: float
+    ensemble_confidence: float
+    individual_predictions: List[ModelPrediction]
+    model_agreement: float
+    best_model: str
+    worst_model: str
 
 class ModelManager:
-    """Manages loading and operations with trained ML models"""
+    """
+    Compatible Model Manager - works with both old and new code
+    Manages loading and predictions from trained deep learning models
+    """
     
-    def __init__(self):
-        self.project_root = Path(__file__).parent.parent.parent
-        self.outputs_path = self.project_root / "outputs"
+    def __init__(self, outputs_path: str = "../outputs"):
+        """Initialize model manager"""
+        self.outputs_path = Path(outputs_path)
         
         # Model cache
-        self.model_cache = {}
-        self.model_metadata = {}
+        self.models = {}
+        self.scalers = {}
+        self.feature_columns = {}
         
-        # Performance weights for ensemble
-        self.model_weights = config.get("models.performance_weights", {})
+        # Model types
+        self.model_types = [
+            'lstm_autoencoder',
+            'gru_lstm',
+            'multi_branch',
+            'resnet_lstm'
+        ]
         
-        # Initialize logging
+        # Performance weights (from your comparison reports)
+        self.model_performance = {
+            'FD001': {
+                'lstm_autoencoder': {'rmse': 13.731, 'weight': 0.35},
+                'gru_lstm': {'rmse': 16.994, 'weight': 0.25},
+                'multi_branch': {'rmse': 19.477, 'weight': 0.20},
+                'resnet_lstm': {'rmse': 21.398, 'weight': 0.20}
+            },
+            'FD002': {
+                'resnet_lstm': {'rmse': 23.722, 'weight': 0.35},
+                'multi_branch': {'rmse': 24.093, 'weight': 0.25},
+                'lstm_autoencoder': {'rmse': 24.312, 'weight': 0.20},
+                'gru_lstm': {'rmse': 25.482, 'weight': 0.20}
+            },
+            'FD003': {
+                'gru_lstm': {'rmse': 15.030, 'weight': 0.35},
+                'lstm_autoencoder': {'rmse': 15.433, 'weight': 0.25},
+                'multi_branch': {'rmse': 17.414, 'weight': 0.20},
+                'resnet_lstm': {'rmse': 18.719, 'weight': 0.20}
+            },
+            'FD004': {
+                'gru_lstm': {'rmse': 22.261, 'weight': 0.35},
+                'resnet_lstm': {'rmse': 23.483, 'weight': 0.25},
+                'lstm_autoencoder': {'rmse': 23.548, 'weight': 0.20},
+                'multi_branch': {'rmse': 25.251, 'weight': 0.20}
+            }
+        }
+        
+        # Setup logging
         self.logger = logging.getLogger(__name__)
-        
-        # Check TensorFlow availability
-        if not HAS_TF:
-            self.logger.warning("TensorFlow not available - using simulation mode")
     
-    def load_model(self, dataset_type: str, model_type: str, force_reload: bool = False) -> Optional[Any]:
-        """Load a trained model for the specified dataset and model type"""
-        cache_key = f"{dataset_type}_{model_type}"
+    def load_model(self, dataset: str, model_type: str = None) -> Optional[Any]:
+        """
+        Load a single model (backward compatible method)
+        If model_type is None, loads the best model for the dataset
+        """
+        if model_type is None:
+            # Auto-select best model
+            model_type = self.get_best_model(dataset)
         
-        # Return cached model if available
-        if not force_reload and cache_key in self.model_cache:
-            return self.model_cache[cache_key]
+        cache_key = f"{dataset}_{model_type}"
+        
+        # Return cached if available
+        if cache_key in self.models:
+            return self.models[cache_key]
         
         try:
-            # Construct model path
-            model_path = self.outputs_path / dataset_type / model_type / "models"
+            model_path = self.outputs_path / dataset / model_type / "models" / f"{model_type}_best_model.h5"
             
             if not model_path.exists():
-                self.logger.warning(f"Model path does not exist: {model_path}")
+                self.logger.warning(f"Model not found: {model_path}")
                 return None
             
-            # Look for different model file formats
-            model_files = [
-                "best_model.h5",
-                "best_model.keras", 
-                "model.pkl",
-                "best_model.pkl"
-            ]
-            
-            loaded_model = None
-            
-            for model_file in model_files:
-                full_path = model_path / model_file
+            if HAS_TF:
+                # Define custom objects - use STRING names
+                custom_objects = {
+                    'mse': 'mse',
+                    'mae': 'mae', 
+                    'rmse': 'mse',
+                    'mean_squared_error': 'mse',
+                    'mean_absolute_error': 'mae'
+                }
                 
-                if full_path.exists():
-                    if HAS_TF and model_file.endswith(('.h5', '.keras')):
-                        # Load Keras/TensorFlow model
-                        try:
-                            loaded_model = tf.keras.models.load_model(str(full_path))
-                            break
-                        except Exception as e:
-                            self.logger.error(f"Failed to load TF model {full_path}: {e}")
-                    
-                    elif model_file.endswith('.pkl'):
-                        # Load pickle model
-                        try:
-                            with open(full_path, 'rb') as f:
-                                loaded_model = pickle.load(f)
-                            break
-                        except Exception as e:
-                            self.logger.error(f"Failed to load pickle model {full_path}: {e}")
-            
-            if loaded_model is not None:
-                # Cache the model
-                self.model_cache[cache_key] = loaded_model
+                try:
+                    model = tf.keras.models.load_model(
+                        str(model_path), 
+                        custom_objects=custom_objects, 
+                        compile=False
+                    )
+                except:
+                    # Fallback: try without custom objects
+                    model = tf.keras.models.load_model(str(model_path), compile=False)
                 
-                # Load model metadata
-                self._load_model_metadata(dataset_type, model_type)
+                self.models[cache_key] = model
                 
-                self.logger.info(f"Successfully loaded model: {dataset_type}/{model_type}")
-                return loaded_model
+                # Load artifacts
+                self._load_artifacts(dataset, model_type)
+                
+                self.logger.info(f"✓ Loaded {model_type} for {dataset}")
+                return model
             else:
-                self.logger.warning(f"No suitable model file found in {model_path}")
+                self.logger.error("TensorFlow not available")
                 return None
                 
         except Exception as e:
-            self.logger.error(f"Error loading model {dataset_type}/{model_type}: {e}")
+            self.logger.error(f"Error loading {model_type}: {e}")
             return None
     
-    def _load_model_metadata(self, dataset_type: str, model_type: str):
-        """Load metadata for a model"""
-        cache_key = f"{dataset_type}_{model_type}"
+    def load_models(self, dataset: str) -> bool:
+        """
+        Load ALL 4 models for a dataset (new method for dashboard)
+        Returns True if at least one model loaded successfully
+        """
+        success_count = 0
         
-        try:
-            artifacts_path = self.outputs_path / dataset_type / model_type / "artifacts"
-            
-            metadata = {
-                'dataset_type': dataset_type,
-                'model_type': model_type,
-                'loaded_at': datetime.now()
-            }
-            
-            # Load performance metrics
-            metrics_file = artifacts_path / "performance_metrics.json"
-            if metrics_file.exists():
-                with open(metrics_file, 'r') as f:
-                    metadata['performance'] = json.load(f)
-            
-            # Load training configuration
-            config_file = artifacts_path / "model_config.json"
-            if config_file.exists():
-                with open(config_file, 'r') as f:
-                    metadata['config'] = json.load(f)
-            
-            self.model_metadata[cache_key] = metadata
-            
-        except Exception as e:
-            self.logger.error(f"Error loading metadata for {dataset_type}/{model_type}: {e}")
-    
-    def predict_rul_single_model(self, model_data: np.ndarray, dataset_type: str, model_type: str) -> Dict[str, Any]:
-        """Make RUL prediction using a single model"""
-        model = self.load_model(dataset_type, model_type)
+        print(f"\n Loading models for {dataset}...")
         
-        if model is None:
-            # Return simulated prediction if model not available
-            return self._simulate_prediction(dataset_type, model_type)
-        
-        try:
-            if HAS_TF and hasattr(model, 'predict'):
-                # TensorFlow/Keras model
-                prediction = model.predict(model_data, verbose=0)
-                confidence = self._calculate_tf_confidence(model, model_data)
-            else:
-                # Scikit-learn style model
-                prediction = model.predict(model_data)
-                confidence = getattr(model, 'predict_proba', lambda x: np.array([[0.8]]))(model_data).max()
-            
-            # Process prediction
-            if isinstance(prediction, np.ndarray):
-                rul_value = float(prediction.flatten()[0]) if prediction.size > 0 else 0.0
-            else:
-                rul_value = float(prediction)
-            
-            return {
-                'model_type': model_type,
-                'predicted_rul': max(0, rul_value),  # RUL cannot be negative
-                'confidence': confidence,
-                'prediction_timestamp': datetime.now()
-            }
-            
-        except Exception as e:
-            self.logger.error(f"Error making prediction with {model_type}: {e}")
-            return self._simulate_prediction(dataset_type, model_type)
-    
-    def predict_rul_ensemble(self, engine_data: Dict[str, Any]) -> Dict[str, Any]:
-        """Make ensemble RUL prediction using multiple models"""
-        dataset_type = engine_data.get('dataset_type', 'FD001')
-        model_types = config.get("models.types", [])
-        
-        individual_predictions = {}
-        valid_predictions = []
-        
-        # Get predictions from all available models
-        for model_type in model_types:
+        for model_type in self.model_types:
             try:
-                # Prepare data for this model type
-                processed_data = self._prepare_model_data(engine_data, model_type)
+                model_path = self.outputs_path / dataset / model_type / "models" / f"{model_type}_best_model.h5"
                 
-                # Get prediction
-                prediction = self.predict_rul_single_model(processed_data, dataset_type, model_type)
-                individual_predictions[model_type] = prediction
+                if not model_path.exists():
+                    print(f"  ✗ Model not found: {model_type}")
+                    continue
                 
-                if prediction['predicted_rul'] > 0:
-                    valid_predictions.append(prediction)
+                if HAS_TF:
+                    # Define custom objects - use STRING names for metrics
+                    custom_objects = {
+                        'mse': 'mse',  # Use string, not object
+                        'mae': 'mae',
+                        'rmse': 'mse',  # Map to standard mse
+                        'mean_squared_error': 'mse',
+                        'mean_absolute_error': 'mae',
+                        'MSE': 'mse',
+                        'MAE': 'mae'
+                    }
+                    
+                    try:
+                        model = tf.keras.models.load_model(
+                            str(model_path), 
+                            custom_objects=custom_objects, 
+                            compile=False
+                        )
+                        cache_key = f"{dataset}_{model_type}"
+                        self.models[cache_key] = model
+                        
+                        # Load preprocessing artifacts
+                        self._load_artifacts(dataset, model_type)
+                        
+                        print(f"  ✓ Loaded {model_type}")
+                        success_count += 1
+                    except Exception as e:
+                        # Try without custom objects
+                        try:
+                            model = tf.keras.models.load_model(str(model_path), compile=False)
+                            cache_key = f"{dataset}_{model_type}"
+                            self.models[cache_key] = model
+                            self._load_artifacts(dataset, model_type)
+                            print(f"  ✓ Loaded {model_type} (no custom objects)")
+                            success_count += 1
+                        except Exception as e2:
+                            print(f"  ✗ Failed to load {model_type}: {e2}")
+                else:
+                    print(f"  ✗ TensorFlow not available")
                     
             except Exception as e:
-                self.logger.error(f"Error getting prediction from {model_type}: {e}")
+                print(f"  ✗ Failed to load {model_type}: {e}")
         
-        if not valid_predictions:
-            # Return default prediction if no models worked
-            return {
-                'predicted_rul': 50.0,
-                'confidence': 0.5,
-                'individual_predictions': individual_predictions,
-                'model_agreement': 0.5,
-                'ensemble_method': 'default'
-            }
-        
-        # Calculate weighted ensemble prediction
-        final_rul = 0.0
-        total_weight = 0.0
-        
-        for prediction in valid_predictions:
-            model_type = prediction['model_type']
-            weight = self.model_weights.get(model_type, 0.1)
-            confidence_weight = prediction['confidence']
-            
-            combined_weight = weight * confidence_weight
-            final_rul += prediction['predicted_rul'] * combined_weight
-            total_weight += combined_weight
-        
-        if total_weight > 0:
-            final_rul = final_rul / total_weight
-        
-        # Calculate ensemble confidence
-        ensemble_confidence = self._calculate_ensemble_confidence(valid_predictions)
-        
-        # Calculate model agreement
-        model_agreement = self._calculate_model_agreement([p['predicted_rul'] for p in valid_predictions])
-        
-        return {
-            'predicted_rul': final_rul,
-            'confidence': ensemble_confidence,
-            'individual_predictions': individual_predictions,
-            'model_agreement': model_agreement,
-            'ensemble_method': 'weighted_confidence',
-            'models_used': len(valid_predictions),
-            'prediction_timestamp': datetime.now()
-        }
+        if success_count > 0:
+            print(f"\n✅ Successfully loaded {success_count}/{len(self.model_types)} models for {dataset}\n")
+            return True
+        else:
+            print(f"\n❌ Failed to load any models for {dataset}\n")
+            return False
     
-    def _prepare_model_data(self, engine_data: Dict[str, Any], model_type: str) -> np.ndarray:
-        """Prepare data for a specific model type"""
-        # This is a simplified preparation - in practice, each model type
-        # might require different preprocessing
+    def _load_artifacts(self, dataset: str, model_type: str):
+        """Load preprocessing artifacts"""
+        artifacts_path = self.outputs_path / dataset / model_type / "artifacts"
+        cache_key = f"{dataset}_{model_type}"
         
-        if 'sensor_readings' in engine_data:
-            # Real-time data
-            sensor_data = engine_data['sensor_readings']
-            sensor_columns = config.get("datasets.sensor_columns", [])
-            
-            # Create feature vector
-            features = []
-            for sensor in sensor_columns:
-                features.append(sensor_data.get(sensor, 0.0))
-            
-            # Different models might need different input shapes
-            if model_type in ['lstm', 'cnn_lstm_attention', 'transformer']:
-                # Sequence models need 3D input: (batch, timesteps, features)
-                return np.array(features).reshape(1, 1, -1)
-            else:
-                # Standard models need 2D input: (batch, features)
-                return np.array(features).reshape(1, -1)
-        
-        # Default fallback
-        return np.random.randn(1, 21)  # 21 sensors in C-MAPSS
-    
-    def _calculate_tf_confidence(self, model: Any, data: np.ndarray) -> float:
-        """Calculate prediction confidence for TensorFlow models"""
         try:
-            # Use Monte Carlo dropout for uncertainty estimation
-            if hasattr(model, 'layers'):
-                predictions = []
-                for _ in range(10):  # Multiple forward passes
-                    pred = model(data, training=True)
-                    predictions.append(pred.numpy().flatten()[0])
+            # Load scaler
+            scaler_path = artifacts_path / "feature_scaler.pkl"
+            if scaler_path.exists():
+                self.scalers[cache_key] = joblib.load(scaler_path)
+            
+            # Load feature columns
+            features_path = artifacts_path / "feature_columns.pkl"
+            if features_path.exists():
+                self.feature_columns[cache_key] = joblib.load(features_path)
                 
-                # Confidence based on prediction variance
-                variance = np.var(predictions)
-                confidence = 1.0 / (1.0 + variance)
-                return min(max(confidence, 0.1), 0.99)
-        except:
-            pass
-        
-        return 0.8  # Default confidence
-    
-    def _calculate_ensemble_confidence(self, predictions: List[Dict[str, Any]]) -> float:
-        """Calculate confidence for ensemble prediction"""
-        if not predictions:
-            return 0.0
-        
-        # Average individual confidences
-        avg_confidence = np.mean([p['confidence'] for p in predictions])
-        
-        # Boost confidence if multiple models agree
-        agreement_bonus = min(len(predictions) * 0.1, 0.3)
-        
-        return min(avg_confidence + agreement_bonus, 0.99)
-    
-    def _calculate_model_agreement(self, predictions: List[float]) -> float:
-        """Calculate agreement between model predictions"""
-        if len(predictions) < 2:
-            return 1.0
-        
-        # Calculate coefficient of variation (inverse of agreement)
-        mean_pred = np.mean(predictions)
-        if mean_pred == 0:
-            return 0.0
-        
-        cv = np.std(predictions) / mean_pred
-        agreement = 1.0 / (1.0 + cv)
-        
-        return min(max(agreement, 0.0), 1.0)
-    
-    def _simulate_prediction(self, dataset_type: str, model_type: str) -> Dict[str, Any]:
-        """Simulate a prediction when model is not available"""
-        # Base RUL varies by dataset type
-        base_rul_map = {'FD001': 80, 'FD002': 60, 'FD003': 70, 'FD004': 50}
-        base_rul = base_rul_map.get(dataset_type, 65)
-        
-        # Add some randomness
-        simulated_rul = base_rul + np.random.normal(0, 10)
-        simulated_rul = max(0, simulated_rul)  # RUL cannot be negative
-        
-        # Confidence varies by model type
-        confidence_map = {
-            'ensemble': 0.9, 'transformer': 0.85, 'cnn_lstm_attention': 0.8,
-            'advanced': 0.75, 'resnet_lstm': 0.7, 'lstm': 0.65
-        }
-        confidence = confidence_map.get(model_type, 0.6)
-        
-        return {
-            'model_type': model_type,
-            'predicted_rul': simulated_rul,
-            'confidence': confidence,
-            'prediction_timestamp': datetime.now(),
-            'simulated': True
-        }
-    
-    def get_model_performance(self, dataset_type: str, model_type: str) -> Dict[str, Any]:
-        """Get performance metrics for a specific model"""
-        cache_key = f"{dataset_type}_{model_type}"
-        
-        if cache_key in self.model_metadata:
-            return self.model_metadata[cache_key].get('performance', {})
-        
-        # Try to load from artifacts
-        try:
-            artifacts_path = self.outputs_path / dataset_type / model_type / "artifacts"
-            metrics_file = artifacts_path / "performance_metrics.json"
-            
-            if metrics_file.exists():
-                with open(metrics_file, 'r') as f:
-                    return json.load(f)
         except Exception as e:
-            self.logger.error(f"Error loading performance for {dataset_type}/{model_type}: {e}")
-        
-        return {}
+            self.logger.error(f"Error loading artifacts: {e}")
     
-    def get_available_models(self) -> Dict[str, List[str]]:
-        """Get list of available models for each dataset"""
-        available = {}
+    def preprocess_data(self, data: pd.DataFrame, dataset: str, 
+                       model_type: str, sequence_length: int = 50) -> np.ndarray:
+        """Preprocess data for model input"""
+        cache_key = f"{dataset}_{model_type}"
         
-        for dataset_type in config.get("datasets.types", []):
-            available[dataset_type] = []
+        # Get feature columns
+        if cache_key in self.feature_columns:
+            feature_cols = self.feature_columns[cache_key]
+        else:
+            # Default features
+            feature_cols = [col for col in data.columns if col.startswith(('sensor_', 'op_setting'))]
+        
+        # Ensure columns exist
+        for col in feature_cols:
+            if col not in data.columns:
+                data[col] = 0
+        
+        # Select features
+        X = data[feature_cols].values
+        
+        # Scale
+        if cache_key in self.scalers:
+            X = self.scalers[cache_key].transform(X)
+        
+        # Create sequence
+        if len(X) < sequence_length:
+            pad_length = sequence_length - len(X)
+            padding = np.zeros((pad_length, X.shape[1]))
+            X = np.vstack([padding, X])
+        else:
+            X = X[-sequence_length:]
+        
+        # Reshape for model (1, sequence_length, features)
+        X = X.reshape(1, sequence_length, -1)
+        
+        return X
+    
+    def predict_single_model(self, data: pd.DataFrame, dataset: str,
+                           model_type: str, sequence_length: int = 50) -> Optional[ModelPrediction]:
+        """Get prediction from a single model"""
+        cache_key = f"{dataset}_{model_type}"
+        
+        if cache_key not in self.models:
+            return None
+        
+        try:
+            import time
+            start_time = time.time()
             
-            dataset_path = self.outputs_path / dataset_type
-            if dataset_path.exists():
-                for model_type in config.get("models.types", []):
-                    model_path = dataset_path / model_type / "models"
-                    if model_path.exists():
-                        # Check if model files exist
-                        model_files = ['best_model.h5', 'best_model.keras', 'model.pkl', 'best_model.pkl']
-                        if any((model_path / f).exists() for f in model_files):
-                            available[dataset_type].append(model_type)
+            # Preprocess
+            X = self.preprocess_data(data, dataset, model_type, sequence_length)
+            
+            # Predict
+            model = self.models[cache_key]
+            prediction = model.predict(X, verbose=0)
+            predicted_rul = float(prediction[0][0])
+            
+            # Calculate confidence (use R² from performance metrics)
+            performance = self.model_performance[dataset][model_type]
+            confidence = 1.0 - (performance['rmse'] / 130.0)  # Normalize by max RUL
+            
+            prediction_time = time.time() - start_time
+            
+            return ModelPrediction(
+                model_name=model_type,
+                predicted_rul=predicted_rul,
+                confidence=confidence,
+                prediction_time=prediction_time
+            )
+            
+        except Exception as e:
+            self.logger.error(f"Error predicting with {model_type}: {e}")
+            return None
+    
+    def predict_ensemble(self, data: pd.DataFrame, dataset: str,
+                        sequence_length: int = 50) -> EnsemblePrediction:
+        """Get ensemble prediction from all models"""
+        predictions = []
         
+        # Get predictions from all loaded models
+        for model_type in self.model_types:
+            pred = self.predict_single_model(data, dataset, model_type, sequence_length)
+            if pred is not None:
+                predictions.append(pred)
+        
+        if not predictions:
+            raise ValueError(f"No valid predictions for {dataset}")
+        
+        # Calculate weighted ensemble
+        weights = [self.model_performance[dataset][p.model_name]['weight'] for p in predictions]
+        total_weight = sum(weights)
+        
+        ensemble_rul = sum(p.predicted_rul * w for p, w in zip(predictions, weights)) / total_weight
+        ensemble_confidence = sum(p.confidence * w for p, w in zip(predictions, weights)) / total_weight
+        
+        # Model agreement
+        rul_values = [p.predicted_rul for p in predictions]
+        agreement = 1.0 / (1.0 + np.std(rul_values))
+        
+        # Best/worst models
+        sorted_preds = sorted(predictions, key=lambda x: x.confidence, reverse=True)
+        best_model = sorted_preds[0].model_name
+        worst_model = sorted_preds[-1].model_name
+        
+        return EnsemblePrediction(
+            ensemble_rul=ensemble_rul,
+            ensemble_confidence=ensemble_confidence,
+            individual_predictions=predictions,
+            model_agreement=agreement,
+            best_model=best_model,
+            worst_model=worst_model
+        )
+    
+    def get_best_model(self, dataset: str) -> str:
+        """Get the best performing model for a dataset"""
+        performances = self.model_performance[dataset]
+        best = min(performances.items(), key=lambda x: x[1]['rmse'])
+        return best[0]
+    
+    def get_available_models(self, dataset: str) -> List[str]:
+        """Get list of loaded models for a dataset"""
+        available = []
+        for model_type in self.model_types:
+            cache_key = f"{dataset}_{model_type}"
+            if cache_key in self.models:
+                available.append(model_type)
         return available
+
+
+# Test code
+if __name__ == "__main__":
+    print("=== Model Manager Test ===\n")
     
-    def clear_model_cache(self):
-        """Clear cached models to free memory"""
-        self.model_cache.clear()
-        self.model_metadata.clear()
-        self.logger.info("Model cache cleared")
+    # Initialize
+    manager = ModelManager(outputs_path="../outputs")
     
-    def get_cache_info(self) -> Dict[str, Any]:
-        """Get information about model cache"""
-        return {
-            'cached_models': len(self.model_cache),
-            'model_keys': list(self.model_cache.keys()),
-            'available_models': self.get_available_models()
-        }
+    # Test loading models
+    success = manager.load_models("FD001")
+    
+    if success:
+        print("\n✅ Model Manager is working!")
+        print(f"Loaded models: {manager.get_available_models('FD001')}")
+    else:
+        print("\n❌ Failed to load models")
