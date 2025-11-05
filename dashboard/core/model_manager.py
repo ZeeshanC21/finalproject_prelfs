@@ -236,67 +236,111 @@ class ModelManager:
             self.logger.error(f"Error loading artifacts: {e}")
     
     def preprocess_data(self, data: pd.DataFrame, dataset: str, 
-                       model_type: str, sequence_length: int = 50) -> np.ndarray:
-        """Preprocess data for model input"""
+                   model_type: str, sequence_length: int = 50) -> np.ndarray:
+        """
+        Preprocess data for model input - MATCHES TRAINING PREPROCESSING EXACTLY
+        
+        Pipeline: Extract features → Scale → Pad (if needed) → Reshape
+        """
         cache_key = f"{dataset}_{model_type}"
         
-        # Get feature columns
+        # Get feature columns from training
         if cache_key in self.feature_columns:
             feature_cols = self.feature_columns[cache_key]
         else:
-            # Default features
             feature_cols = [col for col in data.columns if col.startswith(('sensor_', 'op_setting'))]
+            print(f"⚠️  Using default features for {model_type}")
         
-        # Ensure columns exist
-        for col in feature_cols:
-            if col not in data.columns:
+        # Ensure all required columns exist
+        missing_cols = [col for col in feature_cols if col not in data.columns]
+        if missing_cols:
+            print(f"⚠️  Missing columns: {missing_cols}, filling with 0")
+            for col in missing_cols:
                 data[col] = 0
         
-        # Select features
-        X = data[feature_cols].values
+        # Step 1: Extract features from DataFrame
+        X_raw = data[feature_cols].values
+        print(f"1️⃣  Extracted features: {X_raw.shape} | Range: [{X_raw.min():.1f}, {X_raw.max():.1f}]")
         
-        # Scale
+        # Step 2: Scale BEFORE padding (CRITICAL!)
         if cache_key in self.scalers:
-            X = self.scalers[cache_key].transform(X)
-        
-        # Create sequence
-        if len(X) < sequence_length:
-            pad_length = sequence_length - len(X)
-            padding = np.zeros((pad_length, X.shape[1]))
-            X = np.vstack([padding, X])
+            try:
+                X_scaled = self.scalers[cache_key].transform(X_raw)
+                print(f"2️⃣  Scaled: mean={X_scaled.mean():.3f}, std={X_scaled.std():.3f}")
+                
+                # Sanity check
+                if abs(X_scaled.mean()) > 1.0:
+                    print(f"    ⚠️  WARNING: Mean {X_scaled.mean():.3f} is far from 0!")
+                    print(f"    This indicates scaling failure or wrong feature order")
+            except Exception as e:
+                print(f"❌ Scaler failed: {e}")
+                X_scaled = X_raw
         else:
-            X = X[-sequence_length:]
+            print(f"⚠️  No scaler found for {model_type}")
+            X_scaled = X_raw
         
-        # Reshape for model (1, sequence_length, features)
-        X = X.reshape(1, sequence_length, -1)
+        # Step 3: Pad with ZEROS if needed (matches training)
+        if len(X_scaled) < sequence_length:
+            pad_length = sequence_length - len(X_scaled)
+            padding = np.zeros((pad_length, X_scaled.shape[1]))
+            X_padded = np.vstack([padding, X_scaled])
+            print(f"3️⃣  Padded: {pad_length} zero rows added → {X_padded.shape}")
+        elif len(X_scaled) > sequence_length:
+            X_padded = X_scaled[-sequence_length:]
+            print(f"3️⃣  Trimmed: took last {sequence_length} rows → {X_padded.shape}")
+        else:
+            X_padded = X_scaled
+            print(f"3️⃣  Perfect length: {X_padded.shape}")
         
-        return X
+        # Step 4: Reshape for LSTM input
+        X_final = X_padded.reshape(1, sequence_length, -1)
+        print(f"4️⃣  Final shape: {X_final.shape} | Range: [{X_final.min():.2f}, {X_final.max():.2f}]")
+        
+        return X_final
     
     def predict_single_model(self, data: pd.DataFrame, dataset: str,
                            model_type: str, sequence_length: int = 50) -> Optional[ModelPrediction]:
-        """Get prediction from a single model"""
+        """Get prediction from a single model with detailed logging"""
         cache_key = f"{dataset}_{model_type}"
         
         if cache_key not in self.models:
+            print(f"Model {model_type} not loaded")
             return None
         
         try:
             import time
             start_time = time.time()
             
+            print(f"\n--- Predicting with {model_type} ---")
+            print(f"Input data shape: {data.shape}")
+            print(f"Input data columns: {data.columns.tolist()[:5]}...")  # First 5 columns
+            
             # Preprocess
             X = self.preprocess_data(data, dataset, model_type, sequence_length)
+            print(f"Preprocessed shape: {X.shape}")
+            print(f"Data range: [{X.min():.3f}, {X.max():.3f}]")
             
             # Predict
             model = self.models[cache_key]
             prediction = model.predict(X, verbose=0)
             predicted_rul = float(prediction[0][0])
             
-            # Calculate confidence (use R² from performance metrics)
+            print(f"Raw prediction: {predicted_rul:.2f}")
+            
+            # Clamp to reasonable range (0-130 for C-MAPSS)
+            if predicted_rul < 0:
+                print(f"Warning: Negative RUL {predicted_rul:.2f}, clamping to 0")
+                predicted_rul = 0
+            elif predicted_rul > 150:
+                print(f"Warning: Very high RUL {predicted_rul:.2f}, check preprocessing")
+            
+            # Calculate confidence
             performance = self.model_performance[dataset][model_type]
-            confidence = 1.0 - (performance['rmse'] / 130.0)  # Normalize by max RUL
+            confidence = 1.0 - (performance['rmse'] / 130.0)
             
             prediction_time = time.time() - start_time
+            
+            print(f"Final RUL: {predicted_rul:.2f}, Confidence: {confidence:.2%}, Time: {prediction_time*1000:.1f}ms")
             
             return ModelPrediction(
                 model_name=model_type,
@@ -306,7 +350,9 @@ class ModelManager:
             )
             
         except Exception as e:
-            self.logger.error(f"Error predicting with {model_type}: {e}")
+            print(f"ERROR predicting with {model_type}: {str(e)}")
+            import traceback
+            traceback.print_exc()
             return None
     
     def predict_ensemble(self, data: pd.DataFrame, dataset: str,

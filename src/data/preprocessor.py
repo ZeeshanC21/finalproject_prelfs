@@ -222,7 +222,10 @@ class CMAPSSPreprocessor:
         return X, y, engine_ids, cycles, self.selected_features
     
     def preprocess_test_data(self, test_data: pd.DataFrame, 
-                         sequence_length: int = 50) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+                     sequence_length: int = 50) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """
+        Preprocess test data - FIXED to match training pipeline
+        """
         if self.selected_features is None:
             raise ValueError("Must preprocess training data first to fit transformers")
         
@@ -234,9 +237,16 @@ class CMAPSSPreprocessor:
         # Add RUL labels
         test_data_labeled = self.rul_labeler.add_rul_labels(test_data, self.max_rul)
         
+        # CRITICAL FIX: Scale the ENTIRE dataset BEFORE creating sequences
+        test_data_scaled = test_data_labeled.copy()
+        test_data_scaled[self.selected_features] = self.sequence_creator.scaler.transform(
+            test_data_labeled[self.selected_features]
+        )
+        
         X_list, y_list, engine_ids_list, cycles_list = [], [], [], []
 
-        for engine_id, engine_df in test_data_labeled.groupby('engine_id'):
+        for engine_id, engine_df in test_data_scaled.groupby('engine_id'):
+            # Now working with SCALED features
             engine_features = engine_df[self.selected_features].values
             engine_rul = engine_df['RUL'].values
             engine_cycles = engine_df['cycle'].values
@@ -244,7 +254,11 @@ class CMAPSSPreprocessor:
             # Pad sequences if engine has fewer cycles than sequence_length
             if len(engine_df) < sequence_length:
                 pad_amount = sequence_length - len(engine_df)
-                engine_features = np.vstack([np.zeros((pad_amount, engine_features.shape[1])), engine_features])
+                # Zero padding on SCALED features (matches training)
+                engine_features = np.vstack([
+                    np.zeros((pad_amount, engine_features.shape[1])), 
+                    engine_features
+                ])
                 engine_rul = np.hstack([np.zeros(pad_amount), engine_rul])
                 engine_cycles = np.hstack([np.zeros(pad_amount), engine_cycles])
             

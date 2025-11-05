@@ -1,315 +1,14 @@
-# """
-# config/settings.py - Configuration Management
-
-# Central configuration management for the aircraft engine predictive maintenance dashboard.
-# Handles all system settings, thresholds, and user preferences.
-# """
-
-# import os
-# import json
-# from pathlib import Path
-# from typing import Dict, List, Any, Optional
-# import logging
-
-# class ConfigManager:
-#     """Centralized configuration management"""
-    
-#     def __init__(self, config_path: Optional[str] = None):
-#         self.project_root = Path(__file__).parent.parent.parent
-#         self.config_path = config_path or self.project_root / "config.json"
-        
-#         # Default configuration
-#         self._default_config = {
-#             # Dataset configuration
-#             "datasets": {
-#                 "types": ["FD001", "FD002", "FD003", "FD004"],
-#                 "descriptions": {
-#                     "FD001": "Single fault mode, single operating condition",
-#                     "FD002": "Single fault mode, multiple operating conditions", 
-#                     "FD003": "Multiple fault modes, single operating condition",
-#                     "FD004": "Multiple fault modes, multiple operating conditions"
-#                 },
-#                 "sensor_columns": [
-#                     'T2', 'T24', 'T30', 'T50', 'P2', 'P15', 'P30', 'Nf', 'Nc', 
-#                     'epr', 'Ps30', 'phi', 'NRf', 'NRc', 'BPR', 'farB', 'htBleed',
-#                     'Nf_dmd', 'PCNfR_dmd', 'W31', 'W32'
-#                 ]
-#             },
-            
-#             # Model configuration
-#             "models": {
-#                 "types": [
-#                     "lstm", "cnn_lstm_attention", "transformer", 
-#                     "resnet_lstm", "advanced", "ensemble", 
-#                     "lightweight", "standard"
-#                 ],
-#                 "performance_weights": {
-#                     "ensemble": 0.25,
-#                     "transformer": 0.20,
-#                     "cnn_lstm_attention": 0.18,
-#                     "advanced": 0.15,
-#                     "resnet_lstm": 0.12,
-#                     "lstm": 0.10
-#                 },
-#                 "paths": {
-#                     "base": "outputs",
-#                     "models": "models",
-#                     "artifacts": "artifacts",
-#                     "logs": "logs",
-#                     "plots": "plots",
-#                     "reports": "reports"
-#                 }
-#             },
-            
-#             # Alert and threshold configuration
-#             "thresholds": {
-#                 "rul": {
-#                     "critical": 20,
-#                     "warning": 50,
-#                     "caution": 100
-#                 },
-#                 "anomaly": {
-#                     "critical": 0.9,
-#                     "warning": 0.7,
-#                     "caution": 0.5
-#                 },
-#                 "confidence": {
-#                     "high": 0.85,
-#                     "medium": 0.65,
-#                     "low": 0.5
-#                 },
-#                 "degradation_rate": {
-#                     "critical": 5.0,  # RUL decrease per cycle
-#                     "warning": 2.0,
-#                     "caution": 1.0
-#                 }
-#             },
-            
-#             # System refresh intervals (seconds)
-#             "refresh_intervals": {
-#                 "dashboard": 30,
-#                 "real_time_monitoring": 10,
-#                 "rul_predictions": 60,
-#                 "fleet_health": 45,
-#                 "maintenance_schedule": 300,  # 5 minutes
-#                 "performance_analytics": 600,  # 10 minutes
-#                 "system_orchestration": 120   # 2 minutes
-#             },
-            
-#             # User roles and permissions
-#             "user_roles": {
-#                 "executive": {
-#                     "pages": ["executive_summary", "fleet_overview", "system_performance"],
-#                     "features": ["cost_analysis", "high_level_metrics", "strategic_insights"],
-#                     "alerts": ["critical", "fleet_wide"]
-#                 },
-#                 "maintenance": {
-#                     "pages": ["maintenance_scheduling", "engine_details", "alerts_notifications"],
-#                     "features": ["detailed_rul", "maintenance_optimization", "work_orders"],
-#                     "alerts": ["critical", "warning", "maintenance_due"]
-#                 },
-#                 "operations": {
-#                     "pages": ["flight_operations", "fleet_overview", "engine_details"],
-#                     "features": ["flight_optimization", "route_planning", "operational_impact"],
-#                     "alerts": ["critical", "operational_impact"]
-#                 },
-#                 "technical": {
-#                     "pages": ["system_performance", "engine_details", "alerts_notifications"],
-#                     "features": ["model_analytics", "technical_details", "diagnostics"],
-#                     "alerts": ["all"]
-#                 }
-#             },
-            
-#             # Dashboard display settings
-#             "display": {
-#                 "charts": {
-#                     "default_height": 400,
-#                     "color_scheme": {
-#                         "critical": "#FF4444",
-#                         "warning": "#FFB300", 
-#                         "caution": "#FFA726",
-#                         "healthy": "#4CAF50",
-#                         "unknown": "#9E9E9E"
-#                     },
-#                     "rul_colors": {
-#                         "critical": "#FF5252",
-#                         "warning": "#FF9800",
-#                         "good": "#4CAF50"
-#                     }
-#                 },
-#                 "tables": {
-#                     "page_size": 10,
-#                     "sort_column": "priority_score",
-#                     "sort_ascending": False
-#                 },
-#                 "metrics": {
-#                     "decimal_places": 2,
-#                     "percentage_format": "0.1%"
-#                 }
-#             },
-            
-#             # Fleet management settings
-#             "fleet": {
-#                 "max_engines": 1000,
-#                 "engine_types": ["CFM56", "V2500", "GE90", "Trent700"],
-#                 "criticality_levels": ["LOW", "MEDIUM", "HIGH", "CRITICAL"],
-#                 "maintenance_types": [
-#                     "A-Check", "B-Check", "C-Check", "D-Check", 
-#                     "Engine Change", "Borescope", "Performance Restore"
-#                 ]
-#             },
-            
-#             # Performance monitoring
-#             "performance": {
-#                 "metrics": [
-#                     "prediction_accuracy", "maintenance_efficiency", 
-#                     "cost_optimization", "system_reliability", "user_satisfaction"
-#                 ],
-#                 "targets": {
-#                     "prediction_accuracy": 0.90,
-#                     "maintenance_efficiency": 0.85,
-#                     "cost_reduction": 0.15,
-#                     "system_uptime": 0.995
-#                 }
-#             },
-            
-#             # Logging configuration
-#             "logging": {
-#                 "level": "INFO",
-#                 "format": "%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-#                 "file": "logs/dashboard.log",
-#                 "max_bytes": 10485760,  # 10MB
-#                 "backup_count": 5
-#             }
-#         }
-        
-#         # Load configuration
-#         self.config = self._load_config()
-        
-#     def _load_config(self) -> Dict[str, Any]:
-#         """Load configuration from file or use defaults"""
-#         if self.config_path.exists():
-#             try:
-#                 with open(self.config_path, 'r') as f:
-#                     loaded_config = json.load(f)
-#                 # Merge with defaults
-#                 return self._merge_configs(self._default_config, loaded_config)
-#             except Exception as e:
-#                 logging.warning(f"Failed to load config from {self.config_path}: {e}")
-        
-#         return self._default_config.copy()
-    
-#     def _merge_configs(self, default: Dict, loaded: Dict) -> Dict:
-#         """Recursively merge loaded config with defaults"""
-#         result = default.copy()
-#         for key, value in loaded.items():
-#             if key in result and isinstance(result[key], dict) and isinstance(value, dict):
-#                 result[key] = self._merge_configs(result[key], value)
-#             else:
-#                 result[key] = value
-#         return result
-    
-#     def save_config(self):
-#         """Save current configuration to file"""
-#         try:
-#             self.config_path.parent.mkdir(parents=True, exist_ok=True)
-#             with open(self.config_path, 'w') as f:
-#                 json.dump(self.config, f, indent=2)
-#         except Exception as e:
-#             logging.error(f"Failed to save config to {self.config_path}: {e}")
-    
-#     def get(self, key: str, default: Any = None) -> Any:
-#         """Get configuration value using dot notation"""
-#         keys = key.split('.')
-#         value = self.config
-        
-#         try:
-#             for k in keys:
-#                 value = value[k]
-#             return value
-#         except (KeyError, TypeError):
-#             return default
-    
-#     def set(self, key: str, value: Any):
-#         """Set configuration value using dot notation"""
-#         keys = key.split('.')
-#         config_ref = self.config
-        
-#         for k in keys[:-1]:
-#             if k not in config_ref:
-#                 config_ref[k] = {}
-#             config_ref = config_ref[k]
-        
-#         config_ref[keys[-1]] = value
-    
-#     def get_model_path(self, dataset_type: str, model_type: str, file_type: str = "models") -> Path:
-#         """Get path to model files"""
-#         base_path = self.project_root / self.get("models.paths.base", "outputs")
-#         return base_path / dataset_type / model_type / file_type
-    
-#     def get_threshold(self, metric_type: str, level: str) -> float:
-#         """Get threshold value for a specific metric and level"""
-#         return self.get(f"thresholds.{metric_type}.{level}", 0)
-    
-#     def get_user_permissions(self, role: str) -> Dict[str, List[str]]:
-#         """Get permissions for a user role"""
-#         return self.get(f"user_roles.{role}", {})
-    
-#     def get_refresh_interval(self, component: str) -> int:
-#         """Get refresh interval for a component"""
-#         return self.get(f"refresh_intervals.{component}", 30)
-    
-#     def get_color_scheme(self) -> Dict[str, str]:
-#         """Get color scheme for visualizations"""
-#         return self.get("display.charts.color_scheme", {})
-    
-#     def is_feature_enabled(self, feature: str, user_role: str) -> bool:
-#         """Check if a feature is enabled for a user role"""
-#         user_features = self.get(f"user_roles.{user_role}.features", [])
-#         return feature in user_features
-    
-#     def get_dataset_info(self, dataset_type: str) -> Dict[str, Any]:
-#         """Get information about a specific dataset"""
-#         return {
-#             "type": dataset_type,
-#             "description": self.get(f"datasets.descriptions.{dataset_type}", "Unknown dataset"),
-#             "sensors": self.get("datasets.sensor_columns", []),
-#             "model_path": self.get_model_path(dataset_type, "ensemble")
-#         }
-    
-#     def validate_config(self) -> List[str]:
-#         """Validate configuration and return list of issues"""
-#         issues = []
-        
-#         # Check required paths exist
-#         base_path = Path(self.get("models.paths.base", "outputs"))
-#         if not base_path.exists():
-#             issues.append(f"Base model path does not exist: {base_path}")
-        
-#         # Check thresholds are reasonable
-#         for metric in ["rul", "anomaly", "confidence"]:
-#             thresholds = self.get(f"thresholds.{metric}", {})
-#             if not thresholds:
-#                 issues.append(f"Missing thresholds for {metric}")
-        
-#         # Check user roles
-#         for role in ["executive", "maintenance", "operations", "technical"]:
-#             role_config = self.get(f"user_roles.{role}")
-#             if not role_config:
-#                 issues.append(f"Missing configuration for role: {role}")
-        
-#         return issues
-
-# # Global configuration instance
-# config = ConfigManager()
-
 """
 Dashboard Configuration Settings
-Centralized configuration for the entire dashboard system
+Complete centralized configuration for the predictive fleet management system
+Integrated with all 4 deep learning models and real C-MAPSS data
 """
 
 import os
+import json
 from pathlib import Path
+from typing import Dict, List, Any, Optional
+import logging
 
 # ============================================================================
 # PATH CONFIGURATION
@@ -320,17 +19,16 @@ DASHBOARD_ROOT = Path(__file__).parent.parent
 PROJECT_ROOT = DASHBOARD_ROOT.parent
 
 # Model outputs path (adjust if your outputs folder is elsewhere)
-OUTPUTS_PATH = os.path.join(PROJECT_ROOT, "outputs")
-# Alternative if outputs is in dashboard folder: OUTPUTS_PATH = os.path.join(DASHBOARD_ROOT, "outputs")
+OUTPUTS_PATH = PROJECT_ROOT / "outputs"
 
 # Data paths
-DATA_PATH = os.path.join(PROJECT_ROOT, "data")
+DATA_PATH = PROJECT_ROOT / "data"
 
 # ============================================================================
 # MODEL CONFIGURATION
 # ============================================================================
 
-# Available model architectures
+# The 4 trained deep learning models
 MODEL_TYPES = [
     'lstm_autoencoder',
     'gru_lstm',
@@ -341,7 +39,7 @@ MODEL_TYPES = [
 # Dataset types
 DATASETS = ['FD001', 'FD002', 'FD003', 'FD004']
 
-# Dataset characteristics
+# Dataset characteristics with best model per dataset
 DATASET_INFO = {
     'FD001': {
         'name': 'FD001',
@@ -352,7 +50,13 @@ DATASET_INFO = {
         'train_trajectories': 100,
         'test_trajectories': 100,
         'best_model': 'lstm_autoencoder',
-        'best_rmse': 13.731
+        'best_rmse': 13.731,
+        'model_performance': {
+            'lstm_autoencoder': {'rmse': 13.731, 'mae': 10.483, 'r2': 0.897, 'weight': 0.35},
+            'gru_lstm': {'rmse': 16.994, 'mae': 14.142, 'r2': 0.846, 'weight': 0.25},
+            'multi_branch': {'rmse': 19.477, 'mae': 14.684, 'r2': 0.793, 'weight': 0.20},
+            'resnet_lstm': {'rmse': 21.398, 'mae': 15.393, 'r2': 0.750, 'weight': 0.20}
+        }
     },
     'FD002': {
         'name': 'FD002',
@@ -363,7 +67,13 @@ DATASET_INFO = {
         'train_trajectories': 260,
         'test_trajectories': 259,
         'best_model': 'resnet_lstm',
-        'best_rmse': 23.722
+        'best_rmse': 23.722,
+        'model_performance': {
+            'resnet_lstm': {'rmse': 23.722, 'mae': 18.529, 'r2': 0.700, 'weight': 0.35},
+            'multi_branch': {'rmse': 24.093, 'mae': 18.057, 'r2': 0.691, 'weight': 0.25},
+            'lstm_autoencoder': {'rmse': 24.312, 'mae': 20.104, 'r2': 0.685, 'weight': 0.20},
+            'gru_lstm': {'rmse': 25.482, 'mae': 20.251, 'r2': 0.659, 'weight': 0.20}
+        }
     },
     'FD003': {
         'name': 'FD003',
@@ -374,7 +84,13 @@ DATASET_INFO = {
         'train_trajectories': 100,
         'test_trajectories': 100,
         'best_model': 'gru_lstm',
-        'best_rmse': 15.030
+        'best_rmse': 15.030,
+        'model_performance': {
+            'gru_lstm': {'rmse': 15.030, 'mae': 10.377, 'r2': 0.880, 'weight': 0.35},
+            'lstm_autoencoder': {'rmse': 15.433, 'mae': 9.954, 'r2': 0.869, 'weight': 0.25},
+            'multi_branch': {'rmse': 17.414, 'mae': 12.757, 'r2': 0.833, 'weight': 0.20},
+            'resnet_lstm': {'rmse': 18.719, 'mae': 13.447, 'r2': 0.807, 'weight': 0.20}
+        }
     },
     'FD004': {
         'name': 'FD004',
@@ -385,8 +101,23 @@ DATASET_INFO = {
         'train_trajectories': 248,
         'test_trajectories': 249,
         'best_model': 'gru_lstm',
-        'best_rmse': 22.261
+        'best_rmse': 22.261,
+        'model_performance': {
+            'gru_lstm': {'rmse': 22.261, 'mae': 17.821, 'r2': 0.732, 'weight': 0.35},
+            'resnet_lstm': {'rmse': 23.483, 'mae': 16.016, 'r2': 0.707, 'weight': 0.25},
+            'lstm_autoencoder': {'rmse': 23.548, 'mae': 18.563, 'r2': 0.705, 'weight': 0.20},
+            'multi_branch': {'rmse': 25.251, 'mae': 18.708, 'r2': 0.661, 'weight': 0.20}
+        }
     }
+}
+
+# Model file structure
+MODEL_PATHS = {
+    'models': 'models',
+    'artifacts': 'artifacts',
+    'logs': 'logs',
+    'plots': 'plots',
+    'reports': 'reports'
 }
 
 # ============================================================================
@@ -400,21 +131,32 @@ DEFAULT_SEQUENCE_LENGTH = 50
 DEFAULT_INITIAL_RUL_MIN = 80
 DEFAULT_INITIAL_RUL_MAX = 130
 
-# Flight modes and degradation rates
+# Flight modes and degradation rates (cycles/flight)
 DEGRADATION_RATES = {
-    'NORMAL': 0.5,
-    'HIGH_STRESS': 1.5,
-    'EMERGENCY': 3.0,
-    'IDLE': 0.1,
-    'MAINTENANCE': -5.0  # Recovery
+    'NORMAL': 1.0,        # Baseline degradation
+    'HIGH_STRESS': 2.0,   # 2x faster degradation
+    'EMERGENCY': 3.5,     # 3.5x faster degradation
+    'IDLE': 0.3,          # Minimal degradation
+    'MAINTENANCE': -5.0   # Recovery (negative = RUL increase)
 }
 
-# Health status thresholds
+# Flight mode descriptions for UI
+FLIGHT_MODE_INFO = {
+    'NORMAL': {'rate': '~1x', 'color': '🟢', 'desc': 'Standard degradation'},
+    'HIGH_STRESS': {'rate': '~2x', 'color': '🟡', 'desc': 'Accelerated wear'},
+    'EMERGENCY': {'rate': '~3-4x', 'color': '🔴', 'desc': 'Severe degradation'},
+    'IDLE': {'rate': '~0.3x', 'color': '🔵', 'desc': 'Minimal wear'}
+}
+
+# Health status thresholds (RUL in cycles)
 HEALTH_THRESHOLDS = {
     'HEALTHY': 80,      # RUL > 80
     'WARNING': 30,      # 30 < RUL <= 80
     'CRITICAL': 0       # RUL <= 30
 }
+
+# RUL capping (max RUL value, as used in training)
+MAX_RUL = 130
 
 # ============================================================================
 # DASHBOARD SETTINGS
@@ -448,7 +190,9 @@ COLORS = {
     'critical': '#dc3545',
     'primary': '#1f77b4',
     'secondary': '#667eea',
-    'accent': '#764ba2'
+    'accent': '#764ba2',
+    'background': '#f0f2f6',
+    'text': '#333333'
 }
 
 # Status emojis
@@ -456,12 +200,15 @@ STATUS_EMOJI = {
     'Healthy': '🟢',
     'Warning': '🟡',
     'Critical': '🔴',
-    'Unknown': '⚪'
+    'Unknown': '⚪',
+    'Maintenance': '🔧',
+    'Anomaly': '⚠️'
 }
 
 # Chart settings
 CHART_HEIGHT = 400
 CHART_HEIGHT_SMALL = 300
+CHART_HEIGHT_LARGE = 600
 
 # ============================================================================
 # ALERT CONFIGURATION
@@ -469,43 +216,64 @@ CHART_HEIGHT_SMALL = 300
 
 # Alert types and severities
 ALERT_TYPES = {
-    'CRITICAL_RUL': {'severity': 'HIGH', 'priority': 1},
-    'WARNING_RUL': {'severity': 'MEDIUM', 'priority': 2},
-    'ANOMALY_DETECTED': {'severity': 'HIGH', 'priority': 1},
-    'RAPID_DEGRADATION': {'severity': 'HIGH', 'priority': 1},
-    'MAINTENANCE_DUE': {'severity': 'MEDIUM', 'priority': 2},
-    'SENSOR_FAULT': {'severity': 'MEDIUM', 'priority': 3}
+    'CRITICAL_RUL': {'severity': 'HIGH', 'priority': 1, 'threshold': 20},
+    'WARNING_RUL': {'severity': 'MEDIUM', 'priority': 2, 'threshold': 50},
+    'ANOMALY_DETECTED': {'severity': 'HIGH', 'priority': 1, 'threshold': 0.8},
+    'RAPID_DEGRADATION': {'severity': 'HIGH', 'priority': 1, 'threshold': 2.0},
+    'MAINTENANCE_DUE': {'severity': 'MEDIUM', 'priority': 2, 'threshold': 30},
+    'SENSOR_FAULT': {'severity': 'MEDIUM', 'priority': 3, 'threshold': 0.7},
+    'MODEL_DISAGREEMENT': {'severity': 'LOW', 'priority': 4, 'threshold': 0.5}
 }
 
 # Alert thresholds
 ALERT_THRESHOLDS = {
-    'critical_rul': 30,
-    'warning_rul': 80,
+    'critical_rul': 20,
+    'warning_rul': 50,
     'rapid_degradation_rate': 2.0,
-    'anomaly_score': 0.8
+    'anomaly_score': 0.8,
+    'model_agreement_low': 0.5,
+    'confidence_low': 0.6
 }
 
 # ============================================================================
 # MAINTENANCE CONFIGURATION
 # ============================================================================
 
-# Maintenance parameters
-MAINTENANCE_RECOVERY = 30  # RUL recovery amount
-MAINTENANCE_DURATION_CRITICAL = 48  # hours
-MAINTENANCE_DURATION_WARNING = 24   # hours
-MAINTENANCE_DURATION_ROUTINE = 12   # hours
+# Maintenance recovery amounts (RUL cycles recovered)
+MAINTENANCE_RECOVERY = {
+    'CRITICAL': 50,   # Major overhaul
+    'WARNING': 40,    # Significant maintenance
+    'HEALTHY': 30,    # Preventive maintenance
+    'ROUTINE': 20     # Minor service
+}
 
-# Cost parameters (arbitrary units)
-COST_EMERGENCY_MAINTENANCE = 10000
-COST_SCHEDULED_MAINTENANCE = 5000
-COST_ROUTINE_MAINTENANCE = 2000
+# Maximum RUL after maintenance (engines don't become brand new)
+MAX_RUL_AFTER_MAINTENANCE = 110
+
+# Maintenance durations (hours)
+MAINTENANCE_DURATION = {
+    'CRITICAL': 48,
+    'WARNING': 24,
+    'ROUTINE': 12,
+    'INSPECTION': 4
+}
+
+# Cost parameters (arbitrary units for demonstration)
+MAINTENANCE_COSTS = {
+    'EMERGENCY': 10000,
+    'SCHEDULED': 5000,
+    'ROUTINE': 2000,
+    'INSPECTION': 500
+}
+
 COST_PER_DOWNTIME_HOUR = 500
+COST_PER_FLIGHT_CANCEL = 50000
 
 # ============================================================================
 # SENSOR CONFIGURATION
 # ============================================================================
 
-# Sensor information
+# Sensor information (NASA C-MAPSS)
 SENSOR_INFO = {
     'sensor_1':  {'name': 'T2',   'desc': 'Total temperature at fan inlet', 'unit': '°R'},
     'sensor_2':  {'name': 'T24',  'desc': 'Total temperature at LPC outlet', 'unit': '°R'},
@@ -516,7 +284,7 @@ SENSOR_INFO = {
     'sensor_7':  {'name': 'P30',  'desc': 'Total pressure at HPC outlet', 'unit': 'psia'},
     'sensor_8':  {'name': 'Nf',   'desc': 'Physical fan speed', 'unit': 'rpm'},
     'sensor_9':  {'name': 'Nc',   'desc': 'Physical core speed', 'unit': 'rpm'},
-    'sensor_10': {'name': 'epr',  'desc': 'Engine pressure ratio', 'unit': '-'},
+    'sensor_10': {'name': 'epr',  'desc': 'Engine pressure ratio (P50/P2)', 'unit': '-'},
     'sensor_11': {'name': 'Ps30', 'desc': 'Static pressure at HPC outlet', 'unit': 'psia'},
     'sensor_12': {'name': 'phi',  'desc': 'Ratio of fuel flow to Ps30', 'unit': 'pps/psi'},
     'sensor_13': {'name': 'NRf',  'desc': 'Corrected fan speed', 'unit': 'rpm'},
@@ -528,6 +296,13 @@ SENSOR_INFO = {
     'sensor_19': {'name': 'PCNfR_dmd', 'desc': 'Demanded corrected fan speed', 'unit': 'rpm'},
     'sensor_20': {'name': 'W31',  'desc': 'HPT coolant bleed', 'unit': 'lbm/s'},
     'sensor_21': {'name': 'W32',  'desc': 'LPT coolant bleed', 'unit': 'lbm/s'}
+}
+
+# Operating settings
+OPERATING_SETTINGS = {
+    'op_setting1': {'name': 'Altitude', 'unit': '-'},
+    'op_setting2': {'name': 'Mach Number', 'unit': '-'},
+    'op_setting3': {'name': 'TRA', 'unit': 'R'}
 }
 
 # Sensor groups for visualization
@@ -569,6 +344,14 @@ KPI_DEFINITIONS = {
         'warning': 60,
         'critical': 40
     },
+    'prediction_accuracy': {
+        'name': 'Prediction Accuracy',
+        'description': 'Model prediction RMSE',
+        'unit': 'cycles',
+        'target': 15,
+        'warning': 25,
+        'critical': 40
+    },
     'cost_risk': {
         'name': 'Cost Risk Score',
         'description': 'Financial risk from potential failures',
@@ -586,16 +369,18 @@ KPI_DEFINITIONS = {
 # Logging settings
 LOGGING_ENABLED = True
 LOG_LEVEL = 'INFO'  # DEBUG, INFO, WARNING, ERROR
-LOG_FILE = os.path.join(DASHBOARD_ROOT, 'logs', 'dashboard.log')
+LOG_FILE = DASHBOARD_ROOT / 'logs' / 'dashboard.log'
 
-# Event logging
+# Event logging flags
 LOG_EVENTS = {
     'engine_initialized': True,
     'flight_cycle_completed': True,
     'maintenance_applied': True,
     'alert_generated': True,
     'prediction_made': True,
-    'model_loaded': True
+    'model_loaded': True,
+    'simulation_started': True,
+    'simulation_stopped': True
 }
 
 # ============================================================================
@@ -611,31 +396,50 @@ FEATURES = {
     'cost_analysis': True,
     'multi_dataset_comparison': True,
     'real_time_predictions': True,
-    'maintenance_scheduling': True
+    'maintenance_scheduling': True,
+    'anomaly_detection': True,
+    'ensemble_predictions': True,
+    'model_comparison': True
+}
+
+# ============================================================================
+# USER ROLES AND PERMISSIONS
+# ============================================================================
+
+USER_ROLES = {
+    'executive': {
+        'pages': ['executive_summary', 'fleet_overview', 'system_performance'],
+        'features': ['cost_analysis', 'high_level_metrics', 'strategic_insights'],
+        'alerts': ['critical', 'fleet_wide']
+    },
+    'maintenance': {
+        'pages': ['maintenance_scheduling', 'engine_details', 'alerts_notifications'],
+        'features': ['detailed_rul', 'maintenance_optimization', 'work_orders'],
+        'alerts': ['critical', 'warning', 'maintenance_due']
+    },
+    'operations': {
+        'pages': ['flight_operations', 'fleet_overview', 'engine_details'],
+        'features': ['flight_optimization', 'route_planning', 'operational_impact'],
+        'alerts': ['critical', 'operational_impact']
+    },
+    'technical': {
+        'pages': ['system_performance', 'engine_details', 'alerts_notifications'],
+        'features': ['model_analytics', 'technical_details', 'diagnostics', 'model_comparison'],
+        'alerts': ['all']
+    }
 }
 
 # ============================================================================
 # HELPER FUNCTIONS
 # ============================================================================
 
-def get_model_path(dataset: str, model_type: str) -> str:
+def get_model_path(dataset: str, model_type: str) -> Path:
     """Get full path to model file"""
-    return os.path.join(
-        OUTPUTS_PATH,
-        dataset,
-        model_type,
-        'models',
-        f'{model_type}_best_model.h5'
-    )
+    return OUTPUTS_PATH / dataset / model_type / 'models' / f'{model_type}_best_model.h5'
 
-def get_artifacts_path(dataset: str, model_type: str) -> str:
+def get_artifacts_path(dataset: str, model_type: str) -> Path:
     """Get full path to model artifacts"""
-    return os.path.join(
-        OUTPUTS_PATH,
-        dataset,
-        model_type,
-        'artifacts'
-    )
+    return OUTPUTS_PATH / dataset / model_type / 'artifacts'
 
 def get_health_status(rul: float) -> str:
     """Determine health status from RUL"""
@@ -655,24 +459,32 @@ def get_status_emoji(status: str) -> str:
     """Get emoji for health status"""
     return STATUS_EMOJI.get(status, STATUS_EMOJI['Unknown'])
 
-# ============================================================================
-# VALIDATION
-# ============================================================================
+def get_dataset_best_model(dataset: str) -> str:
+    """Get the best performing model for a dataset"""
+    return DATASET_INFO.get(dataset, {}).get('best_model', 'lstm_autoencoder')
 
-def validate_configuration():
+def get_model_performance(dataset: str, model_type: str) -> Dict:
+    """Get performance metrics for a specific model"""
+    return DATASET_INFO.get(dataset, {}).get('model_performance', {}).get(model_type, {})
+
+def validate_configuration() -> List[str]:
     """Validate configuration settings"""
     issues = []
     
     # Check if outputs path exists
-    if not os.path.exists(OUTPUTS_PATH):
+    if not OUTPUTS_PATH.exists():
         issues.append(f"Outputs path does not exist: {OUTPUTS_PATH}")
+    
+    # Check if data path exists
+    if not DATA_PATH.exists():
+        issues.append(f"Data path does not exist: {DATA_PATH}")
     
     # Check if at least one dataset has models
     has_models = False
     for dataset in DATASETS:
         for model_type in MODEL_TYPES:
             model_path = get_model_path(dataset, model_type)
-            if os.path.exists(model_path):
+            if model_path.exists():
                 has_models = True
                 break
         if has_models:
@@ -684,39 +496,50 @@ def validate_configuration():
     return issues
 
 # ============================================================================
+# CONFIGURATION CLASS (Optional advanced usage)
+# ============================================================================
+
+class Config:
+    """Configuration manager class for programmatic access"""
+    
+    def __init__(self):
+        self.datasets = DATASETS
+        self.models = MODEL_TYPES
+        self.dataset_info = DATASET_INFO
+        
+    def get_dataset_config(self, dataset: str) -> Dict:
+        """Get complete configuration for a dataset"""
+        return DATASET_INFO.get(dataset, {})
+    
+    def get_model_weight(self, dataset: str, model: str) -> float:
+        """Get ensemble weight for a model"""
+        return DATASET_INFO.get(dataset, {}).get('model_performance', {}).get(model, {}).get('weight', 0.25)
+    
+    def get_all_model_weights(self, dataset: str) -> Dict[str, float]:
+        """Get all model weights for a dataset"""
+        perf = DATASET_INFO.get(dataset, {}).get('model_performance', {})
+        return {model: metrics.get('weight', 0.25) for model, metrics in perf.items()}
+
+# Global config instance
+config = Config()
+
+# ============================================================================
 # EXPORT
 # ============================================================================
 
 __all__ = [
-    'DASHBOARD_ROOT',
-    'PROJECT_ROOT',
-    'OUTPUTS_PATH',
-    'DATA_PATH',
-    'MODEL_TYPES',
-    'DATASETS',
-    'DATASET_INFO',
-    'DEFAULT_DATASET',
-    'DEFAULT_NUM_ENGINES',
-    'DEFAULT_SEQUENCE_LENGTH',
-    'DEGRADATION_RATES',
-    'HEALTH_THRESHOLDS',
-    'DASHBOARD_CONFIG',
-    'COLORS',
-    'STATUS_EMOJI',
-    'ALERT_TYPES',
-    'ALERT_THRESHOLDS',
-    'SENSOR_INFO',
-    'SENSOR_GROUPS',
-    'KPI_DEFINITIONS',
-    'FEATURES',
-    'get_model_path',
-    'get_artifacts_path',
-    'get_health_status',
-    'get_status_color',
-    'get_status_emoji',
-    'validate_configuration'
+    'DASHBOARD_ROOT', 'PROJECT_ROOT', 'OUTPUTS_PATH', 'DATA_PATH',
+    'MODEL_TYPES', 'DATASETS', 'DATASET_INFO', 'MODEL_PATHS',
+    'DEFAULT_DATASET', 'DEFAULT_NUM_ENGINES', 'DEFAULT_SEQUENCE_LENGTH',
+    'DEGRADATION_RATES', 'FLIGHT_MODE_INFO', 'HEALTH_THRESHOLDS', 'MAX_RUL',
+    'DASHBOARD_CONFIG', 'COLORS', 'STATUS_EMOJI', 'CHART_HEIGHT',
+    'ALERT_TYPES', 'ALERT_THRESHOLDS', 'MAINTENANCE_RECOVERY', 'MAINTENANCE_COSTS',
+    'SENSOR_INFO', 'SENSOR_GROUPS', 'OPERATING_SETTINGS',
+    'KPI_DEFINITIONS', 'FEATURES', 'USER_ROLES',
+    'get_model_path', 'get_artifacts_path', 'get_health_status',
+    'get_status_color', 'get_status_emoji', 'get_dataset_best_model',
+    'get_model_performance', 'validate_configuration', 'config'
 ]
-
 
 # Run validation on import
 if __name__ == "__main__":
@@ -730,7 +553,7 @@ if __name__ == "__main__":
     issues = validate_configuration()
     
     if issues:
-        print("⚠️ Configuration Issues:")
+        print("⚠️  Configuration Issues:")
         for issue in issues:
             print(f"  - {issue}")
     else:
@@ -739,3 +562,9 @@ if __name__ == "__main__":
     print(f"\nAvailable Datasets: {', '.join(DATASETS)}")
     print(f"Available Models: {', '.join(MODEL_TYPES)}")
     print(f"\nFeatures Enabled: {sum(FEATURES.values())}/{len(FEATURES)}")
+    
+    print("\n=== Model Performance Summary ===")
+    for dataset in DATASETS:
+        best_model = get_dataset_best_model(dataset)
+        best_rmse = DATASET_INFO[dataset]['best_rmse']
+        print(f"{dataset}: {best_model} (RMSE: {best_rmse})")

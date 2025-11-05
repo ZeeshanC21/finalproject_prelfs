@@ -9,6 +9,8 @@ import plotly.express as px
 import pandas as pd
 from datetime import datetime, timedelta
 import numpy as np
+from algorithms.algorithm_2_fleet_health import assess_live_fleet_health
+from core.dashboard_api import active_dataset,get_fleet
 
 def render(dashboard_data):
     """Render the fleet overview page"""
@@ -467,3 +469,35 @@ def render_performance_analytics(dashboard_data):
         )
         
         st.plotly_chart(fig, use_container_width=True)
+
+if __name__ == "__main__":
+    st.set_page_config(page_title="Fleet Overview", page_icon="🛩️", layout="wide")
+
+# Get live fleet from main.py via the dashboard API
+dataset = active_dataset()
+if not dataset:
+    st.info("⚙️ Please select a dataset in the sidebar.")
+    st.stop()
+
+fleet = get_fleet(dataset)
+if not fleet:
+    st.warning("🚀 No fleet initialized yet. Go to the main page and click 'Initialize Fleet'.")
+    st.stop()
+
+# Assess live fleet health using Algorithm 2
+with st.spinner("Assessing fleet health..."):
+    fleet_status, fleet_metrics, anomalies = assess_live_fleet_health(fleet, dataset)
+
+# Package results for rendering
+dashboard_data = {
+    "fleet_health": fleet_status,
+    "fleet_metrics": fleet_metrics,
+    "maintenance_schedule": st.session_state.get("maintenance_schedule", {})
+}
+
+# Optionally save for reuse
+st.session_state["fleet_metrics"] = fleet_metrics
+
+# Render dashboard
+render(dashboard_data)
+

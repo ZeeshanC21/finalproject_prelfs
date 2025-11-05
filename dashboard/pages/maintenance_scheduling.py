@@ -566,3 +566,15 @@ def render_scheduling_metrics(dashboard_data):
     with col4:
         if st.button("⚙️ Configure Rules"):
             st.info("Scheduling rules configuration opened")
+
+
+if __name__ == "__main__":
+    st.set_page_config(page_title="Maintenance Scheduling", page_icon="🛠️", layout="wide")
+
+dashboard_data = {
+    "maintenance_schedule": st.session_state.get("maintenance_schedule", {}),
+    "fleet_health": st.session_state.get("fleet", {}),
+    "fleet_metrics": st.session_state.get("fleet_metrics", {})
+}
+
+render(dashboard_data)

@@ -12,7 +12,7 @@ import os
 from dataclasses import dataclass
 from collections import defaultdict
 
-from ..core.utils import (
+from core.utils import (
     categorize_health_with_confidence, estimate_maintenance_window,
     current_timestamp, save_json, load_json, SystemConfig
 )
@@ -594,6 +594,97 @@ def assess_fleet_health() -> Tuple[Dict[str, Any], Dict[str, Any], List[AnomalyD
     fleet_metrics = fleet_analytics.calculate_enhanced_fleet_metrics(fleet_status, anomaly_detected)
     
     return fleet_status, fleet_metrics, anomaly_detected
+
+def assess_live_fleet_health(fleet: Dict[int, Any], dataset_type: str):
+    """
+    Assess the health of the live fleet initialized in main.py.
+
+    Args:
+        fleet: Dict of engine_id -> Engine object from main.py
+        dataset_type: e.g. 'FD001', 'FD002', etc.
+
+    Returns:
+        Tuple (fleet_status, fleet_metrics, anomaly_detected)
+    """
+    fleet_status = {}
+    anomaly_detected = []
+
+    # Iterate through actual engine objects from Streamlit session
+    for engine_id, engine in fleet.items():
+        # Gather current engine data from simulator fields
+        current_data = {
+            'engine_id': f"Engine_{engine_id}",
+            'sensor_data': getattr(engine, "sensor_data", {}),
+            'operational_settings': {
+                'altitude': np.random.uniform(0, 42000),
+                'mach_number': np.random.uniform(0.2, 0.84),
+                'throttle_resolver_angle': np.random.uniform(20, 100)
+            },
+            'flight_cycles': engine.current_cycle,
+            'timestamp': datetime.now().isoformat()
+        }
+
+        # Predict RUL using same ensemble logic
+        rul_prediction = predict_rul_ensemble(current_data, engine_id)
+
+        # Health status
+        health_status = categorize_health_with_confidence(
+            rul_prediction['predicted_rul'],
+            rul_prediction['confidence']
+        )
+
+        # Create or update baseline profile
+        if engine_id not in fleet_monitor.engine_profiles:
+            fleet_monitor.create_engine_baseline_profile(engine_id, [])
+        engine_profile = fleet_monitor.engine_profiles[engine_id]
+
+        # Detect anomalies
+        anomaly_score = fleet_monitor.detect_operational_anomaly(current_data, engine_profile)
+        if anomaly_score > fleet_monitor.anomaly_threshold:
+            anomaly = AnomalyDetection(
+                engine_id=f"Engine_{engine_id}",
+                anomaly_type=fleet_monitor.classify_anomaly(current_data),
+                severity=anomaly_score,
+                recommended_action=fleet_monitor.get_anomaly_response(anomaly_score),
+                affected_sensors=[],
+                timestamp=current_timestamp()
+            )
+            anomaly_detected.append(anomaly)
+
+        # Trend analysis
+        trend_analysis = fleet_monitor.analyze_degradation_trend_ensemble(
+            current_data,
+            rul_prediction['individual_predictions']
+        )
+
+        # Priority
+        priority_score = fleet_monitor.calculate_comprehensive_priority(
+            rul_prediction['predicted_rul'],
+            health_status,
+            trend_analysis['degradation_rate'],
+            np.random.choice(['HIGH', 'MEDIUM', 'LOW']),
+            {'upcoming_flights': np.random.randint(0, 10)},
+            anomaly_score
+        )
+
+        # Save engine-level results
+        fleet_status[f"Engine_{engine_id}"] = {
+            'rul_prediction': rul_prediction,
+            'health_status': health_status,
+            'trend_analysis': trend_analysis,
+            'maintenance_priority': priority_score,
+            'next_maintenance_window': estimate_maintenance_window(rul_prediction['predicted_rul']),
+            'operational_impact': fleet_monitor.assess_operational_impact(current_data),
+            'cost_implications': fleet_monitor.calculate_maintenance_costs(
+                health_status,
+                rul_prediction['predicted_rul']
+            )
+        }
+
+    # Fleet-level metrics
+    fleet_metrics = fleet_analytics.calculate_enhanced_fleet_metrics(fleet_status, anomaly_detected)
+    return fleet_status, fleet_metrics, anomaly_detected
+
 
 def generate_fleet_analytics() -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
     """

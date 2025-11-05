@@ -22,7 +22,6 @@ import numpy as np
 
 
 class AttentionLayer(tf.keras.layers.Layer):
-    """Custom attention layer for CNN-LSTM models"""
     
     def __init__(self, **kwargs):
         super(AttentionLayer, self).__init__(**kwargs)
@@ -59,7 +58,6 @@ class AttentionLayer(tf.keras.layers.Layer):
 
 
 class PositionalEncoding(tf.keras.layers.Layer):
-    """Positional encoding for Transformer models"""
     
     def __init__(self, max_len=5000, d_model=128, **kwargs):
         super(PositionalEncoding, self).__init__(**kwargs)
@@ -91,13 +89,11 @@ class PositionalEncoding(tf.keras.layers.Layer):
 
 
 class ModelArchitectures:
-    """Collection of different model architectures for RUL prediction"""
     
     # EXISTING BASELINE MODELS (Keep for comparison)
     
     @staticmethod
     def build_advanced_cnn_lstm(input_shape: Tuple[int, int]) -> Model:
-        """Advanced CNN-LSTM baseline model"""
         inputs = Input(shape=input_shape)
         
         # CNN Feature Extraction Block 1
@@ -145,7 +141,6 @@ class ModelArchitectures:
     
     @staticmethod
     def build_standard_cnn_lstm(input_shape: Tuple[int, int]) -> Model:
-        """Standard CNN-LSTM baseline model"""
         model = Sequential([
             Conv1D(filters=64, kernel_size=3, activation='relu', input_shape=input_shape),
             BatchNormalization(),
@@ -173,7 +168,6 @@ class ModelArchitectures:
     
     @staticmethod
     def build_lightweight_cnn_lstm(input_shape: Tuple[int, int]) -> Model:
-        """Lightweight CNN-LSTM baseline model"""
         model = Sequential([
             Conv1D(filters=32, kernel_size=3, activation='relu', input_shape=input_shape),
             MaxPooling1D(pool_size=2),
@@ -191,7 +185,6 @@ class ModelArchitectures:
     
     @staticmethod
     def build_pure_lstm(input_shape: Tuple[int, int]) -> Model:
-        """Pure LSTM baseline model"""
         model = Sequential([
             LSTM(128, return_sequences=True, dropout=0.2, recurrent_dropout=0.2,
                  input_shape=input_shape),
@@ -210,7 +203,6 @@ class ModelArchitectures:
     
     @staticmethod
     def build_transformer_model(input_shape: Tuple[int, int]) -> Model:
-        """Transformer baseline model"""
         inputs = Input(shape=input_shape)
         d_model = 128
         num_heads = 8
@@ -255,7 +247,6 @@ class ModelArchitectures:
     
     @staticmethod
     def build_cnn_lstm_attention(input_shape: Tuple[int, int]) -> Model:
-        """CNN-LSTM with attention mechanism (baseline)"""
         inputs = Input(shape=input_shape)
         
         # CNN feature extraction
@@ -286,7 +277,6 @@ class ModelArchitectures:
     
     @staticmethod
     def build_ensemble_model(input_shape: Tuple[int, int]) -> Model:
-        """Ensemble model combining multiple architectures (baseline)"""
         inputs = Input(shape=input_shape)
         
         # Model 1: CNN-LSTM branch
@@ -458,21 +448,6 @@ class ModelArchitectures:
     
     @staticmethod
     def build_multi_branch_cnn_lstm(input_shape: Tuple[int, int]) -> Model:
-        """
-        Multi-Branch CNN-LSTM (NEW - Best for Multi-Sensor Fusion)
-        
-        Processes sensor data at multiple temporal scales simultaneously,
-        ideal for C-MAPSS's 21 diverse sensors with different characteristics.
-        
-        Architecture Philosophy:
-        - Branch 1: Short-term patterns (kernel=3) - rapid sensor changes
-        - Branch 2: Medium-term patterns (kernel=5) - gradual degradation
-        - Branch 3: Long-term patterns (kernel=7) - overall health trends
-        - Parallel processing captures multi-scale temporal features
-        - Fusion layer combines all temporal perspectives
-        
-        Expected Performance: Best for multi-sensor data, excellent fusion capability
-        """
         inputs = Input(shape=input_shape)
         
         # Branch 1: Short-term patterns (small kernel)

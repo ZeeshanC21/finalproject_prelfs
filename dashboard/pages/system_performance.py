@@ -13,6 +13,9 @@ import plotly.express as px
 from plotly.subplots import make_subplots
 from datetime import datetime, timedelta
 from typing import Dict, List, Any
+import os
+import pandas as pd
+import plotly.graph_objects as go
 
 from config.settings import config
 
@@ -92,145 +95,113 @@ def render_system_health_overview(performance_metrics: Dict[str, Any]):
             delta=f"{model_drift_score:.2f} score"
         )
 
-def render_model_performance(performance_metrics: Dict[str, Any]):
-    """Render model performance comparison"""
-    
-    # Simulate model performance data for different architectures
-    model_performance_data = [
-        {
-            'Model': 'Ensemble',
-            'RMSE': 12.3,
-            'MAE': 9.1,
-            'R²': 0.92,
-            'Accuracy (%)': 88.5,
-            'Training Time (min)': 45,
-            'Inference Time (ms)': 15,
-            'Memory Usage (MB)': 256
-        },
-        {
-            'Model': 'Transformer',
-            'RMSE': 13.1,
-            'MAE': 9.8,
-            'R²': 0.89,
-            'Accuracy (%)': 86.2,
-            'Training Time (min)': 120,
-            'Inference Time (ms)': 25,
-            'Memory Usage (MB)': 512
-        },
-        {
-            'Model': 'CNN-LSTM-Attention',
-            'RMSE': 14.2,
-            'MAE': 10.5,
-            'R²': 0.87,
-            'Accuracy (%)': 84.8,
-            'Training Time (min)': 85,
-            'Inference Time (ms)': 20,
-            'Memory Usage (MB)': 384
-        },
-        {
-            'Model': 'ResNet-LSTM',
-            'RMSE': 15.0,
-            'MAE': 11.2,
-            'R²': 0.85,
-            'Accuracy (%)': 83.1,
-            'Training Time (min)': 90,
-            'Inference Time (ms)': 18,
-            'Memory Usage (MB)': 320
-        },
-        {
-            'Model': 'LSTM',
-            'RMSE': 16.5,
-            'MAE': 12.1,
-            'R²': 0.82,
-            'Accuracy (%)': 80.5,
-            'Training Time (min)': 35,
-            'Inference Time (ms)': 8,
-            'Memory Usage (MB)': 128
-        },
-        {
-            'Model': 'Lightweight',
-            'RMSE': 18.2,
-            'MAE': 13.8,
-            'R²': 0.78,
-            'Accuracy (%)': 76.9,
-            'Training Time (min)': 15,
-            'Inference Time (ms)': 3,
-            'Memory Usage (MB)': 64
-        }
-    ]
-    
-    df_performance = pd.DataFrame(model_performance_data)
-    
-    col1, col2 = st.columns(2)
-    
+
+
+def render_model_performance(performance_metrics):
+    """Render model performance comparison using comparison_summary_FD00X.csv files"""
+
+    st.subheader("Model Performance Analysis")
+
+    # === Select Dataset ===
+    dataset = st.selectbox("Select Dataset", ["FD001", "FD002", "FD003", "FD004"], index=0)
+
+    # === Locate the correct comparison summary file ===
+    base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+    summary_path = os.path.join(base_dir, "outputs", f"comparison_summary_{dataset}.csv")
+
+    if not os.path.exists(summary_path):
+        st.error(f"❌ Comparison summary not found: {summary_path}")
+        return
+
+    # === Load the CSV ===
+    df_performance = pd.read_csv(summary_path)
+
+    # Normalize column names
+    df_performance.columns = [c.strip().replace("±", "_").replace(" ", "_") for c in df_performance.columns]
+
+    # Clean numeric columns
+    numeric_cols = ["RMSE", "MAE", "R²", "NASA_Score", "Acc_10", "Acc_20", "R²_Final", "Pearson", "Training_Time"]
+    for col in numeric_cols:
+        if col in df_performance.columns:
+            df_performance[col] = df_performance[col].astype(str).str.replace("%", "", regex=False)
+            df_performance[col] = pd.to_numeric(df_performance[col], errors="coerce")
+
+    # === Display overview metrics ===
+    st.markdown(f"### 📘 Model Performance Summary for {dataset}")
+
+    best_model_row = df_performance.loc[df_performance["R²"].idxmax()]
+    best_model = best_model_row["Architecture"]
+
+    col1, col2, col3, col4 = st.columns(4)
     with col1:
-        # Model accuracy comparison
-        fig = go.Figure()
-        
-        fig.add_trace(go.Bar(
-            x=df_performance['Model'],
-            y=df_performance['Accuracy (%)'],
-            marker_color='#2E86AB',
-            text=df_performance['Accuracy (%)'],
-            texttemplate='%{text:.1f}%',
-            textposition='outside'
-        ))
-        
-        fig.update_layout(
-            title="Model Accuracy Comparison",
-            xaxis_title="Model Architecture",
-            yaxis_title="Accuracy (%)",
-            height=400
-        )
-        
-        st.plotly_chart(fig, use_container_width=True)
-    
+        st.metric("Best Model", best_model)
     with col2:
-        # Performance vs efficiency scatter plot
-        fig = go.Figure()
-        
-        fig.add_trace(go.Scatter(
-            x=df_performance['Inference Time (ms)'],
-            y=df_performance['Accuracy (%)'],
-            mode='markers+text',
-            text=df_performance['Model'],
+        st.metric("Best R²", f"{best_model_row['R²']:.3f}")
+    with col3:
+        st.metric("Lowest RMSE", f"{df_performance['RMSE'].min():.3f}")
+    with col4:
+        st.metric("Avg Accuracy (±20%)", f"{df_performance['Acc_20'].mean():.2f}%")
+
+    st.markdown("---")
+
+    # === Visualization 1: R² Comparison ===
+    fig1 = go.Figure()
+    fig1.add_trace(go.Bar(
+        x=df_performance["Architecture"],
+        y=df_performance["R²"],
+        marker_color="#2E86AB",
+        text=df_performance["R²"].round(3),
+        textposition='outside'
+    ))
+    fig1.update_layout(
+        title="Model R² Comparison",
+        xaxis_title="Model Architecture",
+        yaxis_title="R² Score",
+        height=400
+    )
+    st.plotly_chart(fig1, use_container_width=True)
+
+    # === Visualization 2: RMSE vs Accuracy (±20%) ===
+    if "RMSE" in df_performance.columns and "Acc_20" in df_performance.columns:
+        fig2 = go.Figure()
+        fig2.add_trace(go.Scatter(
+            x=df_performance["RMSE"],
+            y=df_performance["Acc_20"],
+            mode="markers+text",
+            text=df_performance["Architecture"],
             textposition="top center",
             marker=dict(
-                size=df_performance['Memory Usage (MB)']/10,
-                color=df_performance['RMSE'],
-                colorscale='Viridis_r',
+                size=df_performance["NASA_Score"] * 2 if "NASA_Score" in df_performance.columns else 20,
+                color=df_performance["MAE"],
+                colorscale="Viridis_r",
                 showscale=True,
-                colorbar=dict(title="RMSE")
-            ),
-            name='Models'
+                colorbar=dict(title="MAE")
+            )
         ))
-        
-        fig.update_layout(
-            title="Performance vs Efficiency (Bubble = Memory Usage)",
-            xaxis_title="Inference Time (ms)",
-            yaxis_title="Accuracy (%)",
+        fig2.update_layout(
+            title="RMSE vs Accuracy (±20%) — Bubble = NASA Score",
+            xaxis_title="RMSE",
+            yaxis_title="Accuracy ±20 (%)",
             height=400
         )
-        
-        st.plotly_chart(fig, use_container_width=True)
-    
-    # Detailed performance table
-    st.subheader("Detailed Model Metrics")
-    
-    # Style the dataframe
+        st.plotly_chart(fig2, use_container_width=True)
+
+    # === Display Table ===
+    st.subheader("Detailed Model Performance Table")
+
     def highlight_best(col):
-        if col.name in ['Accuracy (%)', 'R²']:
-            # Higher is better
+        if col.name in ["R²", "Acc_20", "Acc_10"]:
             max_val = col.max()
-            return [f'background-color: {"#d4edda" if x == max_val else ""}' for x in col]
-        elif col.name in ['RMSE', 'MAE', 'Inference Time (ms)', 'Memory Usage (MB)']:
-            # Lower is better
+            return ['background-color: #d4edda;color:black' if v == max_val else '' for v in col]
+        elif col.name in ["RMSE", "MAE"]:
             min_val = col.min()
-            return [f'background-color: {"#d4edda" if x == min_val else ""}' for x in col]
-        return ['' for x in col]
-    
+            return ['background-color: #d4edda;color:black' if v == min_val else '' for v in col]
+        return [''] * len(col)
+
     styled_df = df_performance.style.apply(highlight_best)
     st.dataframe(styled_df, use_container_width=True, hide_index=True)
+
+
 
 def render_resource_monitoring():
     """Render system resource monitoring"""
@@ -531,3 +502,13 @@ def render_system_diagnostics():
         
         for i, rec in enumerate(recommendations, 1):
             st.markdown(f"{i}. {rec}")
+
+if __name__ == "__main__":
+    st.set_page_config(page_title="System Performance", page_icon="⚙️", layout="wide")
+
+dashboard_data = {
+    "fleet_health": st.session_state.get("fleet", {}),
+    "performance_metrics": st.session_state.get("performance_metrics", {}),
+}
+
+render(dashboard_data)

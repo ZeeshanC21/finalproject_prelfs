@@ -563,3 +563,14 @@ def get_recommended_action(health_status: str, rul: float) -> str:
         return 'Monitor closely'
     else:
         return 'Normal operations'
+    
+
+if __name__ == "__main__":
+    st.set_page_config(page_title="Flight Operations", page_icon="✈️", layout="wide")
+
+dashboard_data = {
+    "fleet_health": st.session_state.get("fleet", {}),
+    "flight_assignments": st.session_state.get("flight_assignments", [])
+}
+
+render(dashboard_data)

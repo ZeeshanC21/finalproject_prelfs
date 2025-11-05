@@ -34,7 +34,7 @@ class SystemConfig:
     
     # Health status categories
     HEALTH_STATUS = {
-        'HEALTHY': {'min_rul': 50, 'color': 'green'},
+        'HEALTHY': {'min_rul': 50, 'color': 'green'},   
         'WARNING': {'min_rul': 20, 'color': 'yellow'},
         'CRITICAL': {'min_rul': 10, 'color': 'red'},
         'ANOMALY': {'min_rul': 0, 'color': 'purple'}

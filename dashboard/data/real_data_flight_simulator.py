@@ -33,8 +33,8 @@ class EngineState:
     degradation_rate: float
     anomaly_detected: bool
     last_maintenance_cycle: int
-    trajectory_data: pd.DataFrame  # NEW: Store actual trajectory
-    current_index: int  # NEW: Track position in trajectory
+    trajectory_data: pd.DataFrame
+    current_index: int
 
 class RealDataFlightSimulator:
     """
@@ -42,7 +42,7 @@ class RealDataFlightSimulator:
     Replays actual test trajectories with controllable progression
     """
     
-    def __init__(self, dataset_type: str = "FD001", data_path: str = "../data"):
+    def __init__(self, dataset_type: str = "FD001", data_path: str = "data"):
         self.dataset_type = dataset_type
         self.data_path = Path(data_path)
         
@@ -52,6 +52,7 @@ class RealDataFlightSimulator:
         
         if self.test_data is None:
             print(f"⚠️ Warning: Could not load real data for {dataset_type}")
+            print(f"   Tried path: {self.data_path / f'test_{dataset_type}.txt'}")
             print("   Falling back to simulation mode")
             self.use_real_data = False
         else:
@@ -65,6 +66,7 @@ class RealDataFlightSimulator:
             test_file = self.data_path / f"test_{self.dataset_type}.txt"
             
             if not test_file.exists():
+                print(f"❌ File not found: {test_file}")
                 return None
             
             # C-MAPSS column names
@@ -73,6 +75,7 @@ class RealDataFlightSimulator:
             
             # Load data
             data = pd.read_csv(test_file, sep=r'\s+', header=None, names=columns)
+            print(f"✓ Loaded {len(data)} rows from {test_file}")
             
             return data
             
@@ -102,6 +105,7 @@ class RealDataFlightSimulator:
         Initialize engine using REAL test data trajectory
         """
         if not self.use_real_data:
+            print(f"⚠️ Using simulated engine for {engine_id}")
             return self._initialize_simulated_engine(engine_id, initial_rul)
         
         # Get actual trajectory for this engine
@@ -112,6 +116,7 @@ class RealDataFlightSimulator:
             available_engines = self.test_data['engine_id'].unique()
             engine_id = np.random.choice(available_engines)
             trajectory = self.test_data[self.test_data['engine_id'] == engine_id].copy()
+            print(f"  Engine {engine_id} not found, using engine {engine_id} instead")
         
         trajectory = trajectory.sort_values('cycle').reset_index(drop=True)
         
@@ -133,15 +138,17 @@ class RealDataFlightSimulator:
         current_idx = 0
         current_row = trajectory.iloc[current_idx]
         
-        # Extract sensor readings
-        sensor_cols = [f'sensor_{i}' for i in range(1, 22)] + ['op_setting1', 'op_setting2', 'op_setting3']
+        # Extract sensor readings INCLUDING op_settings
+        sensor_cols = ['op_setting1', 'op_setting2', 'op_setting3']
+        sensor_cols += [f'sensor_{i}' for i in range(1, 22)]
         sensor_readings = {col: float(current_row[col]) for col in sensor_cols if col in current_row}
         
         # Determine operating condition
         op_condition = 1
         if self.dataset_type in ["FD002", "FD004"]:
-            # Multiple conditions - use op_settings to determine
             op_condition = int(abs(current_row['op_setting1']) * 100) % 6 + 1
+        
+        print(f"  ✓ Initialized engine {engine_id}: {len(trajectory)} cycles, RUL={trajectory['RUL'].iloc[0]:.1f}")
         
         # Create engine state
         engine = EngineState(
@@ -167,40 +174,89 @@ class RealDataFlightSimulator:
         """
         Advance to next cycle using REAL data from trajectory
         """
+        # CRITICAL: Check if we have real data
         if not self.use_real_data or engine.trajectory_data is None:
+            print(f"⚠️ Engine {engine.engine_id}: No trajectory data, using simulation")
             return self._simulate_cycle_synthetic(engine, flight_mode)
         
-        # Move to next cycle in trajectory
-        next_idx = engine.current_index + 1
+        if len(engine.trajectory_data) == 0:
+            print(f"⚠️ Engine {engine.engine_id}: Empty trajectory")
+            return self._simulate_cycle_synthetic(engine, flight_mode)
         
-        # Check if we've reached end of trajectory
-        if next_idx >= len(engine.trajectory_data):
-            # Wrap around or stop
-            print(f"⚠️ Engine {engine.engine_id} reached end of test trajectory")
-            next_idx = len(engine.trajectory_data) - 1
+        # Flight mode affects degradation rate
+        degradation_multiplier = {
+            FlightMode.NORMAL: 1.0,
+            FlightMode.HIGH_STRESS: 2.0,
+            FlightMode.EMERGENCY: 3.5,
+            FlightMode.IDLE: 0.3
+        }
         
-        current_row = engine.trajectory_data.iloc[next_idx]
+        multiplier = degradation_multiplier.get(flight_mode, 1.0)
         
-        # Update sensor readings from real data
-        sensor_cols = [f'sensor_{i}' for i in range(1, 22)] + ['op_setting1', 'op_setting2', 'op_setting3']
-        sensor_readings = {col: float(current_row[col]) for col in sensor_cols if col in current_row}
-        
-        # Calculate degradation rate
+        # Get current position
+        old_index = engine.current_index
         old_rul = engine.current_rul
-        new_rul = float(current_row['RUL'])
-        degradation_rate = old_rul - new_rul
         
-        # Update engine state
-        engine.current_index = next_idx
-        engine.current_cycle = int(current_row['cycle'])
-        engine.current_rul = new_rul
-        engine.sensor_readings = sensor_readings
-        engine.degradation_rate = degradation_rate
-        engine.total_flights += 1
-        engine.health_status = self._determine_health_status(new_rul)
+        # Move to next data point
+        next_idx = old_index + 1
         
-        # Anomaly detection (rare in real data)
-        if degradation_rate > 3.0:
+        # Handle end of trajectory - LOOP BACK (but keep decreasing RUL!)
+        if next_idx >= len(engine.trajectory_data):
+            # Loop back to start for sensor readings
+            next_idx = 1
+            
+            # CRITICAL: Continue decreasing RUL (don't reset!)
+            base_decrease = 1.0
+            expected_decrease = base_decrease * multiplier
+            new_rul = max(0, old_rul - expected_decrease)
+            
+            # Get sensor readings from looped position
+            current_row = engine.trajectory_data.iloc[next_idx]
+            sensor_cols = ['op_setting1', 'op_setting2', 'op_setting3']
+            sensor_cols += [f'sensor_{i}' for i in range(1, 22)]
+            sensor_readings = {col: float(current_row[col]) for col in sensor_cols if col in current_row}
+            
+            # Update state - RUL keeps decreasing!
+            engine.current_index = next_idx
+            engine.current_cycle += 1  # Keep incrementing
+            engine.current_rul = new_rul  # Keep decreasing
+            engine.sensor_readings = sensor_readings
+            engine.degradation_rate = expected_decrease
+            engine.total_flights += 1
+            engine.health_status = self._determine_health_status(new_rul)
+            
+            print(f"  ↻ Engine {engine.engine_id} looped trajectory: RUL {old_rul:.1f} → {new_rul:.1f}")
+            
+        else:
+            # Normal progression through trajectory
+            current_row = engine.trajectory_data.iloc[next_idx]
+            
+            # CRITICAL: Always calculate RUL decrease from CURRENT RUL, not trajectory RUL!
+            # The trajectory RUL is just for reference
+            base_decrease = 1.0
+            adjusted_decrease = base_decrease * multiplier
+            new_rul = max(0, old_rul - adjusted_decrease)
+            
+            # Get sensor readings
+            sensor_cols = ['op_setting1', 'op_setting2', 'op_setting3']
+            sensor_cols += [f'sensor_{i}' for i in range(1, 22)]
+            sensor_readings = {col: float(current_row[col]) for col in sensor_cols if col in current_row}
+            
+            # Update state
+            engine.current_index = next_idx
+            engine.current_cycle = int(current_row['cycle'])
+            engine.current_rul = new_rul  # Use our calculated RUL, not trajectory RUL!
+            engine.sensor_readings = sensor_readings
+            engine.degradation_rate = adjusted_decrease
+            engine.total_flights += 1
+            engine.health_status = self._determine_health_status(new_rul)
+        
+        # Anomaly detection
+        if flight_mode == FlightMode.EMERGENCY and np.random.random() < 0.3:
+            engine.anomaly_detected = True
+        elif flight_mode == FlightMode.HIGH_STRESS and np.random.random() < 0.15:
+            engine.anomaly_detected = True
+        elif engine.degradation_rate > 5.0:
             engine.anomaly_detected = True
         else:
             engine.anomaly_detected = False
@@ -210,50 +266,53 @@ class RealDataFlightSimulator:
     def create_sensor_dataframe(self, engine: EngineState, 
                                sequence_length: int = 50) -> pd.DataFrame:
         """
-        Create DataFrame with historical REAL sensor data for predictions
+        Create DataFrame with historical REAL sensor data
         """
         if not self.use_real_data or engine.trajectory_data is None:
+            print(f"⚠️ create_sensor_dataframe: No trajectory, using simulation")
             return self._create_simulated_dataframe(engine, sequence_length)
         
-        # Get actual historical data up to current point
+        # Get historical data up to current point
         end_idx = engine.current_index + 1
         start_idx = max(0, end_idx - sequence_length)
         
         historical_data = engine.trajectory_data.iloc[start_idx:end_idx].copy()
         
-        # Pad if needed
-        if len(historical_data) < sequence_length:
-            # Repeat first row to pad
-            pad_length = sequence_length - len(historical_data)
-            first_row = historical_data.iloc[0:1]
-            padding = pd.concat([first_row] * pad_length, ignore_index=True)
-            historical_data = pd.concat([padding, historical_data], ignore_index=True)
+        if len(historical_data) > sequence_length:
+            historical_data = historical_data.tail(sequence_length)
+        
+        historical_data = historical_data.reset_index(drop=True)
+        
+        # Verify columns
+        required_cols = ['engine_id', 'cycle', 'op_setting1', 'op_setting2', 'op_setting3']
+        required_cols += [f'sensor_{i}' for i in range(1, 22)]
+        
+        for col in required_cols:
+            if col not in historical_data.columns:
+                print(f"⚠️ Missing column {col}, filling with 0")
+                historical_data[col] = 0
+        
+        print(f"✓ Returning {len(historical_data)}/{sequence_length} rows of REAL data")
         
         return historical_data
     
     def apply_maintenance(self, engine: EngineState, 
                          recovery_amount: float = 30) -> EngineState:
-        """
-        Apply maintenance - increases RUL but doesn't reset to 130
-        Simulates partial restoration based on current condition
-        """
-        # Calculate maximum recoverable RUL based on current state
+        """Apply maintenance"""
         if engine.current_rul < 20:
-            # Critical - major overhaul needed, higher recovery
-            max_recovery = 50
+            max_possible_recovery = 50
+            actual_recovery = min(recovery_amount, max_possible_recovery)
         elif engine.current_rul < 50:
-            # Warning - significant maintenance
-            max_recovery = 40
+            max_possible_recovery = 40
+            actual_recovery = min(recovery_amount, max_possible_recovery)
         else:
-            # Healthy - preventive maintenance
-            max_recovery = 30
+            actual_recovery = recovery_amount
         
-        # Apply recovery but cap at reasonable maximum (not full 130)
-        actual_recovery = min(recovery_amount, max_recovery)
+        new_rul = engine.current_rul + actual_recovery
+        if new_rul > 110:
+            new_rul = 110
         
-        # Never exceed 110 cycles after maintenance (engines don't become brand new)
-        engine.current_rul = min(110, engine.current_rul + actual_recovery)
-        
+        engine.current_rul = new_rul
         engine.last_maintenance_cycle = engine.current_cycle
         engine.health_status = self._determine_health_status(engine.current_rul)
         engine.anomaly_detected = False
@@ -261,7 +320,7 @@ class RealDataFlightSimulator:
         return engine
     
     def _determine_health_status(self, rul: float) -> str:
-        """Determine health status based on RUL"""
+        """Determine health status"""
         if rul > 80:
             return "Healthy"
         elif rul > 30:
@@ -270,7 +329,7 @@ class RealDataFlightSimulator:
             return "Critical"
     
     def get_engine_summary(self, engine: EngineState) -> Dict:
-        """Get summary of engine state"""
+        """Get engine summary"""
         return {
             'engine_id': engine.engine_id,
             'current_cycle': engine.current_cycle,
@@ -285,10 +344,8 @@ class RealDataFlightSimulator:
             'using_real_data': self.use_real_data
         }
     
-    # Fallback methods for when real data isn't available
     def _initialize_simulated_engine(self, engine_id: int, initial_rul: float) -> EngineState:
-        """Fallback to simulated data"""
-        # Simple simulation as fallback
+        """Fallback simulation"""
         return EngineState(
             engine_id=engine_id,
             current_cycle=0,
@@ -297,7 +354,12 @@ class RealDataFlightSimulator:
             operating_condition=1,
             health_status="Healthy",
             total_flights=0,
-            sensor_readings={f'sensor_{i}': 500.0 for i in range(1, 22)},
+            sensor_readings={
+                'op_setting1': 0.0025,
+                'op_setting2': 0.0003,
+                'op_setting3': 100.0,
+                **{f'sensor_{i}': 500.0 for i in range(1, 22)}
+            },
             degradation_rate=0.5,
             anomaly_detected=False,
             last_maintenance_cycle=0,
@@ -317,27 +379,16 @@ class RealDataFlightSimulator:
         """Fallback simulated dataframe"""
         data = []
         for i in range(sequence_length):
-            row = {'engine_id': engine.engine_id, 'cycle': engine.current_cycle - sequence_length + i + 1}
-            row.update(engine.sensor_readings)
+            row = {
+                'engine_id': engine.engine_id,
+                'cycle': engine.current_cycle - sequence_length + i + 1,
+                'op_setting1': 0.0025,
+                'op_setting2': 0.0003,
+                'op_setting3': 100.0
+            }
+            # Add sensors (excluding op_settings since they're already added)
+            for key, val in engine.sensor_readings.items():
+                if key not in row:  # Don't duplicate op_settings
+                    row[key] = val
             data.append(row)
         return pd.DataFrame(data)
-
-
-# Test
-if __name__ == "__main__":
-    print("=== Real Data Flight Simulator Test ===\n")
-    
-    simulator = RealDataFlightSimulator("FD001")
-    
-    if simulator.use_real_data:
-        engine = simulator.initialize_engine(1)
-        print(f"\nInitial state: {simulator.get_engine_summary(engine)}")
-        
-        # Run 10 cycles
-        for i in range(10):
-            engine = simulator.simulate_flight_cycle(engine)
-        
-        print(f"\nAfter 10 cycles: {simulator.get_engine_summary(engine)}")
-        print(f"RUL decreased by: {100 - engine.current_rul:.2f} cycles")
-    else:
-        print("Real data not available - check data path")

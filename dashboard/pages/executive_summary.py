@@ -324,7 +324,7 @@ def render_strategic_insights(dashboard_data: Dict[str, Any]):
             impact_color = "#4CAF50" if insight['impact'] == 'High' else "#FFB300"
             
             st.markdown(f"""
-            <div style="border-left: 4px solid {impact_color}; padding: 1rem; margin: 0.5rem 0; background-color: #f8f9fa;">
+            <div style="border-left: 4px solid {impact_color}; padding: 1rem; margin: 0.5rem 0; background-color:#000201;">
                 <h5>{trend_icon} {insight['title']}</h5>
                 <p>{insight['description']}</p>
                 <small><strong>Impact:</strong> {insight['impact']}</small>
@@ -422,3 +422,10 @@ def render_strategic_insights(dashboard_data: Dict[str, Any]):
         use_container_width=True,
         hide_index=True
     )
+
+if __name__ == "main":
+    st.set_page_config(page_title="Executive Summary",page_icon="📊",layout='wide')
+    render({"fleet_health":{},"fleet_metrics":{}})
+else:
+    # When loaded by multipage system
+    render({"fleet_health": {}, "fleet_metrics": {}})
