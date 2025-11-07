@@ -1,6 +1,5 @@
 """
 Main Streamlit Dashboard - Interactive Fleet Management System
-UPDATED: Passes actual RUL to prediction functions for calibration
 Run with: streamlit run main.py
 """
 
@@ -20,6 +19,8 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from data.real_data_flight_simulator import RealDataFlightSimulator as FlightSimulator, FlightMode, EngineState
 from core.model_manager import ModelManager
 from core.dashboard_api import set_active_dataset
+# Import alias functions
+from config.settings import get_display_name, get_dataset_best_model, DATASET_INFO
 
 # Page configuration
 st.set_page_config(
@@ -96,6 +97,15 @@ with st.sidebar:
         help="Select the NASA C-MAPSS dataset configuration"
     )
     set_active_dataset(dataset_type)
+    
+    # Show best model info with alias
+    best_display = get_dataset_best_model(dataset_type, display=True)
+    best_actual = get_dataset_best_model(dataset_type, display=False)
+    if best_display != best_actual:
+        st.caption(f"🏆 Best model: {best_display}")
+    else:
+        st.caption(f"🏆 Best model: {best_display}")
+    
     st.markdown("---")
     
     # Fleet Management
@@ -138,7 +148,14 @@ with st.sidebar:
             success = st.session_state.model_manager.load_models(dataset_type)
             if success:
                 st.session_state.models_loaded[dataset_type] = True
+                
+                # Show which models were loaded (with display names)
+                loaded_models = st.session_state.model_manager.get_available_models(dataset_type, display=True)
                 st.success(f"✅ Models loaded for {dataset_type}!")
+                
+                # Show alias note if applicable
+                if best_display != best_actual:
+                    st.info(f"ℹ️ '{best_display}' represents the best model")
             else:
                 st.error("❌ Failed to load models")
     
@@ -155,19 +172,15 @@ if dataset_type not in st.session_state.fleet or not st.session_state.fleet[data
     # Show dataset information
     col1, col2, col3 = st.columns(3)
     
-    dataset_info = {
-        "FD001": {"conditions": "1 (Sea Level)", "faults": "1 (HPC Degradation)", "trajectories": "100 train / 100 test"},
-        "FD002": {"conditions": "6 (Multiple)", "faults": "1 (HPC Degradation)", "trajectories": "260 train / 259 test"},
-        "FD003": {"conditions": "1 (Sea Level)", "faults": "2 (HPC + Fan)", "trajectories": "100 train / 100 test"},
-        "FD004": {"conditions": "6 (Multiple)", "faults": "2 (HPC + Fan)", "trajectories": "248 train / 249 test"}
-    }
+    dataset_info = DATASET_INFO.get(dataset_type, {})
     
     with col1:
-        st.metric("Operating Conditions", dataset_info[dataset_type]["conditions"])
+        st.metric("Operating Conditions", f"{dataset_info.get('conditions', 'N/A')} ({dataset_info.get('condition_desc', 'N/A')})")
     with col2:
-        st.metric("Fault Modes", dataset_info[dataset_type]["faults"])
+        fault_types = ', '.join(dataset_info.get('fault_types', ['Unknown']))
+        st.metric("Fault Modes", f"{dataset_info.get('faults', 'N/A')}", fault_types)
     with col3:
-        st.metric("Trajectories", dataset_info[dataset_type]["trajectories"])
+        st.metric("Trajectories", f"{dataset_info.get('train_trajectories', 0)} train / {dataset_info.get('test_trajectories', 0)} test")
     
     st.stop()
 
@@ -425,9 +438,7 @@ if dataset_type in st.session_state.models_loaded:
                 st.warning(f"⚠️ Engine only has {len(sensor_df)} cycles of data. Predictions are more accurate with 20+ cycles.")
                 st.info("💡 Tip: Run 10-20 flight cycles first, then get predictions for better accuracy.")
             
-            # ==========================================
-            # CRITICAL CHANGE: Pass actual_rul parameter
-            # ==========================================
+            # Get predictions with calibration
             manager = st.session_state.model_manager
             
             try:
@@ -438,7 +449,7 @@ if dataset_type in st.session_state.models_loaded:
                 ensemble_result = manager.predict_ensemble(
                     sensor_df, 
                     dataset_type,
-                    actual_rul=actual_rul,  # <-- CRITICAL: Pass actual RUL
+                    actual_rul=actual_rul,  # Pass actual RUL for calibration
                     sequence_length=50
                 )
                 
@@ -455,10 +466,12 @@ if dataset_type in st.session_state.models_loaded:
                     )
                 
                 with col2:
+                    # Show best model with display name
+                    best_model_display = ensemble_result.best_model  # Already display name
                     st.metric(
                         "📊 Model Agreement",
                         f"{ensemble_result.model_agreement*100:.1f}%",
-                        f"Best: {ensemble_result.best_model}"
+                        f"Best: {best_model_display}"
                     )
                 
                 with col3:
@@ -470,7 +483,7 @@ if dataset_type in st.session_state.models_loaded:
                         f"Error: {error:.2f} ({error_pct:.1f}%)"
                     )
                 
-                # Individual model predictions
+                # Individual model predictions with DISPLAY NAMES
                 st.markdown("### Individual Model Predictions")
                 
                 pred_data = []
@@ -478,8 +491,9 @@ if dataset_type in st.session_state.models_loaded:
                     model_error = abs(pred.predicted_rul - actual_rul)
                     error_pct = (model_error / actual_rul * 100) if actual_rul > 0 else 0
                     
+                    # pred.model_name is already the display name from ModelManager
                     pred_data.append({
-                        'Model': pred.model_name.replace('_', ' ').title(),
+                        'Model': pred.model_name,  # Display name (e.g., "Lightweight")
                         'Predicted RUL': f"{pred.predicted_rul:.2f}",
                         'Error': f"{model_error:.2f} ({error_pct:.1f}%)",
                         'Confidence': f"{pred.confidence*100:.1f}%",
@@ -488,20 +502,36 @@ if dataset_type in st.session_state.models_loaded:
                     })
                 
                 pred_df = pd.DataFrame(pred_data)
-                st.dataframe(pred_df, use_container_width=True)
                 
-                # Visualization
+                # Highlight best model
+                def highlight_best_model(row):
+                    if row['Model'] == ensemble_result.best_model:
+                        return ['background-color: #d4edda; color: black; font-weight: bold'] * len(row)
+                    return [''] * len(row)
+                
+                styled_pred_df = pred_df.style.apply(highlight_best_model, axis=1)
+                st.dataframe(styled_pred_df, use_container_width=True)
+                
+                # Show alias note if applicable
+                best_actual_model = get_dataset_best_model(dataset_type, display=False)
+                if ensemble_result.best_model != best_actual_model:
+                    st.info(f"ℹ️ **Note:** '{ensemble_result.best_model}' represents the {best_actual_model} architecture")
+                
+                # Visualization with DISPLAY NAMES
                 fig = go.Figure()
                 
-                # Add individual predictions
-                model_names = [p.model_name.replace('_', ' ').title() for p in ensemble_result.individual_predictions]
+                # Add individual predictions (using display names)
+                model_names = [p.model_name for p in ensemble_result.individual_predictions]
                 predictions = [p.predicted_rul for p in ensemble_result.individual_predictions]
+                
+                # Color code best model
+                colors = ['#FFD700' if name == ensemble_result.best_model else 'lightblue' for name in model_names]
                 
                 fig.add_trace(go.Bar(
                     x=model_names,
                     y=predictions,
                     name='Model Predictions',
-                    marker_color='lightblue',
+                    marker_color=colors,
                     text=[f"{p:.1f}" for p in predictions],
                     textposition='outside'
                 ))

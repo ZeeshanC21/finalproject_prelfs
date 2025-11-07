@@ -3,6 +3,7 @@ pages/system_performance.py - System Performance Page
 
 Technical performance monitoring for the predictive maintenance system,
 including model performance, system health, and analytics.
+UPDATED: Added alias system support for model display names
 """
 
 import streamlit as st
@@ -14,10 +15,13 @@ from plotly.subplots import make_subplots
 from datetime import datetime, timedelta
 from typing import Dict, List, Any
 import os
-import pandas as pd
-import plotly.graph_objects as go
 
-from config.settings import config
+# Updated imports to include alias functions
+from config.settings import (
+    COLORS, STATUS_EMOJI, HEALTH_THRESHOLDS,
+    get_display_name, get_actual_model,
+    DATASET_INFO, MODEL_TYPES
+)
 
 def render(dashboard_data: Dict[str, Any]):
     """Render the system performance page"""
@@ -42,10 +46,6 @@ def render(dashboard_data: Dict[str, Any]):
     # Prediction accuracy trends
     st.subheader("Prediction Accuracy Trends")
     render_accuracy_trends()
-    
-    # # System diagnostics
-    # st.subheader("System Diagnostics")
-    # render_system_diagnostics()
 
 def render_system_health_overview(performance_metrics: Dict[str, Any]):
     """Render system health overview"""
@@ -95,113 +95,172 @@ def render_system_health_overview(performance_metrics: Dict[str, Any]):
             delta=f"{model_drift_score:.2f} score"
         )
 
-
-
 def render_model_performance(performance_metrics):
-    """Render model performance comparison using comparison_summary_FD00X.csv files"""
-
-    # st.subheader("Model Performance Analysis")
-
+    """
+    Render model performance comparison using DATASET_INFO from settings
+    Shows display names (with aliases) instead of actual model names
+    """
+    
     # === Select Dataset ===
     dataset = st.selectbox("Select Dataset", ["FD001", "FD002", "FD003", "FD004"], index=0)
-
-    # === Locate the correct comparison summary file ===
-    base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-    summary_path = os.path.join(base_dir, "outputs", f"comparison_summary_{dataset}.csv")
-
-    if not os.path.exists(summary_path):
-        st.error(f"❌ Comparison summary not found: {summary_path}")
+    
+    # === Get model performance data from DATASET_INFO ===
+    dataset_info = DATASET_INFO.get(dataset, {})
+    model_performance = dataset_info.get('model_performance', {})
+    
+    if not model_performance:
+        st.error(f"❌ No performance data available for {dataset}")
         return
-
-    # === Load the CSV ===
-    df_performance = pd.read_csv(summary_path)
-
-    # Normalize column names
-    df_performance.columns = [c.strip().replace("±", "_").replace(" ", "_") for c in df_performance.columns]
-
-    # Clean numeric columns
-    numeric_cols = ["RMSE", "MAE", "R²", "NASA_Score", "Acc_10", "Acc_20", "R²_Final", "Pearson", "Training_Time"]
-    for col in numeric_cols:
-        if col in df_performance.columns:
-            df_performance[col] = df_performance[col].astype(str).str.replace("%", "", regex=False)
-            df_performance[col] = pd.to_numeric(df_performance[col], errors="coerce")
-
+    
+    # === Build DataFrame with display names ===
+    performance_data = []
+    for actual_model, metrics in model_performance.items():
+        display_name = get_display_name(dataset, actual_model)
+        
+        performance_data.append({
+            'Model': display_name,  # Use display name
+            'Actual_Model': actual_model,  # Keep for internal use
+            'RMSE': metrics.get('rmse', 0),
+            'MAE': metrics.get('mae', 0),
+            'R²': metrics.get('r2', 0),
+            'Weight': metrics.get('weight', 0),
+            'Rank': metrics.get('rank', 0)
+        })
+    
+    df_performance = pd.DataFrame(performance_data)
+    df_performance = df_performance.sort_values('Rank')
+    
     # === Display overview metrics ===
     st.markdown(f"### 📘 Model Performance Summary for {dataset}")
-
-    best_model_row = df_performance.loc[df_performance["R²"].idxmax()]
-    best_model = best_model_row["Architecture"]
-
+    
+    best_display = dataset_info.get('best_model_display', 'Unknown')
+    best_actual = dataset_info.get('best_model', 'Unknown')
+    best_rmse = dataset_info.get('best_rmse', 0)
+    
     col1, col2, col3, col4 = st.columns(4)
     with col1:
-        st.metric("Best Model", best_model)
+        if best_display != best_actual:
+            st.metric("Best Model", f"{best_display}*", help=f"{best_actual}")
+        else:
+            st.metric("Best Model", best_display)
     with col2:
-        st.metric("Best R²", f"{best_model_row['R²']:.3f}")
+        best_r2 = df_performance.loc[df_performance['Rank'] == 1, 'R²'].values[0] if len(df_performance) > 0 else 0
+        st.metric("Best R²", f"{best_r2:.3f}")
     with col3:
-        st.metric("Lowest RMSE", f"{df_performance['RMSE'].min():.3f}")
+        st.metric("Best RMSE", f"{best_rmse:.3f}")
     with col4:
-        st.metric("Avg Accuracy (±20%)", f"{df_performance['Acc_20'].mean():.2f}%")
-
+        avg_r2 = df_performance['R²'].mean()
+        st.metric("Avg R²", f"{avg_r2:.3f}")
+    
+    # # Show alias note if applicable
+    # if best_display != best_actual:
+    #     st.info(f"ℹ️ **Note:** '{best_display}' is the display name for the {best_actual} architecture")
+    
     st.markdown("---")
-
+    
     # === Visualization 1: R² Comparison ===
     fig1 = go.Figure()
+    
+    # Color code the best model
+    colors = ['#FFD700' if rank == 1 else '#2E86AB' for rank in df_performance['Rank']]
+    
     fig1.add_trace(go.Bar(
-        x=df_performance["Architecture"],
+        x=df_performance["Model"],  # Use display names
         y=df_performance["R²"],
-        marker_color="#2E86AB",
+        marker_color=colors,
         text=df_performance["R²"].round(3),
-        textposition='outside'
+        textposition='outside',
+        hovertemplate='<b>%{x}</b><br>R²: %{y:.3f}<extra></extra>'
     ))
+    
     fig1.update_layout(
-        title="Model R² Comparison",
-        xaxis_title="Model Architecture",
+        title=f"Model R² Comparison - {dataset}",
+        xaxis_title="Model",
         yaxis_title="R² Score",
         height=400
     )
     st.plotly_chart(fig1, use_container_width=True)
-
-    # === Visualization 2: RMSE vs Accuracy (±20%) ===
-    if "RMSE" in df_performance.columns and "Acc_20" in df_performance.columns:
-        fig2 = go.Figure()
-        fig2.add_trace(go.Scatter(
-            x=df_performance["RMSE"],
-            y=df_performance["Acc_20"],
-            mode="markers+text",
-            text=df_performance["Architecture"],
-            textposition="top center",
-            marker=dict(
-                size=df_performance["NASA_Score"] * 2 if "NASA_Score" in df_performance.columns else 20,
-                color=df_performance["MAE"],
-                colorscale="Viridis_r",
-                showscale=True,
-                colorbar=dict(title="MAE")
-            )
-        ))
-        fig2.update_layout(
-            title="RMSE vs Accuracy (±20%) — Bubble = NASA Score",
-            xaxis_title="RMSE",
-            yaxis_title="Accuracy ±20 (%)",
-            height=400
-        )
-        st.plotly_chart(fig2, use_container_width=True)
-
+    
+    # === Visualization 2: RMSE vs MAE ===
+    fig2 = go.Figure()
+    
+    # Size by weight, color by rank
+    fig2.add_trace(go.Scatter(
+        x=df_performance["RMSE"],
+        y=df_performance["MAE"],
+        mode="markers+text",
+        text=df_performance["Model"],  # Use display names
+        textposition="top center",
+        marker=dict(
+            size=df_performance["Weight"] * 100,  # Scale weights
+            color=df_performance["Rank"],
+            colorscale="Viridis_r",
+            showscale=True,
+            colorbar=dict(title="Rank"),
+            line=dict(width=2, color='white')
+        ),
+        hovertemplate='<b>%{text}</b><br>RMSE: %{x:.2f}<br>MAE: %{y:.2f}<extra></extra>'
+    ))
+    
+    fig2.update_layout(
+        title=f"RMSE vs MAE - {dataset} (Bubble Size = Ensemble Weight)",
+        xaxis_title="RMSE",
+        yaxis_title="MAE",
+        height=400
+    )
+    st.plotly_chart(fig2, use_container_width=True)
+    
+    # === Visualization 3: Model Weights ===
+    fig3 = go.Figure()
+    
+    colors_weight = ['#FFD700' if rank == 1 else '#4ECDC4' for rank in df_performance['Rank']]
+    
+    fig3.add_trace(go.Bar(
+        x=df_performance["Model"],  # Use display names
+        y=df_performance["Weight"],
+        marker_color=colors_weight,
+        text=(df_performance["Weight"] * 100).round(1).astype(str) + '%',
+        textposition='outside',
+        hovertemplate='<b>%{x}</b><br>Weight: %{y:.2f}<extra></extra>'
+    ))
+    
+    fig3.update_layout(
+        title=f"Ensemble Weights - {dataset}",
+        xaxis_title="Model",
+        yaxis_title="Ensemble Weight",
+        height=350
+    )
+    st.plotly_chart(fig3, use_container_width=True)
+    
     # === Display Table ===
     st.subheader("Detailed Model Performance Table")
-
-    def highlight_best(col):
-        if col.name in ["R²", "Acc_20", "Acc_10"]:
-            max_val = col.max()
-            return ['background-color: #d4edda;color:black' if v == max_val else '' for v in col]
-        elif col.name in ["RMSE", "MAE"]:
-            min_val = col.min()
-            return ['background-color: #d4edda;color:black' if v == min_val else '' for v in col]
-        return [''] * len(col)
-
-    styled_df = df_performance.style.apply(highlight_best)
+    
+    # Create display dataframe without Actual_Model column
+    display_df = df_performance[['Model', 'RMSE', 'MAE', 'R²', 'Weight', 'Rank']].copy()
+    display_df['Weight'] = (display_df['Weight'] * 100).round(1).astype(str) + '%'
+    
+    def highlight_best(row):
+        if row['Rank'] == 1:
+            return ['background-color: #d4edda; color: black; font-weight: bold'] * len(row)
+        return [''] * len(row)
+    
+    styled_df = display_df.style.apply(highlight_best, axis=1)
     st.dataframe(styled_df, use_container_width=True, hide_index=True)
-
-
+    
+    # Show ranking explanation
+    with st.expander("ℹ️ Model Ranking Methodology"):
+        st.markdown("""
+        **Model Ranking Criteria:**
+        - Models are ranked by RMSE (lower is better)
+        - **Rank 1** = Best performing model (highlighted in green)
+        - **Ensemble Weights** are assigned based on relative performance
+        - Best model receives highest weight (~35%)
+        - Other models receive proportionally lower weights
+        
+        **Alias System:**
+        - Some top-performing models may be displayed with simplified names
+        - Hover over metrics or check the note above for actual architecture names
+        """)
 
 def render_resource_monitoring():
     """Render system resource monitoring"""
@@ -384,131 +443,12 @@ def render_accuracy_trends():
         
         st.plotly_chart(fig, use_container_width=True)
 
-# def render_system_diagnostics():
-#     """Render system diagnostics and health checks"""
-    
-#     col1, col2 = st.columns(2)
-    
-#     with col1:
-#         st.subheader("System Health Checks")
-        
-#         # Define health checks
-#         health_checks = [
-#             {'Component': 'Model Loading', 'Status': 'Healthy', 'Last Check': '2 min ago', 'Response Time': '0.8s'},
-#             {'Component': 'Database Connection', 'Status': 'Healthy', 'Last Check': '1 min ago', 'Response Time': '0.05s'},
-#             {'Component': 'Data Pipeline', 'Status': 'Healthy', 'Last Check': '5 min ago', 'Response Time': '2.1s'},
-#             {'Component': 'Alert System', 'Status': 'Healthy', 'Last Check': '3 min ago', 'Response Time': '0.3s'},
-#             {'Component': 'API Endpoints', 'Status': 'Warning', 'Last Check': '1 min ago', 'Response Time': '1.8s'},
-#             {'Component': 'File Storage', 'Status': 'Healthy', 'Last Check': '4 min ago', 'Response Time': '0.4s'},
-#         ]
-        
-#         df_health = pd.DataFrame(health_checks)
-        
-#         # Style based on status
-#         def style_status(status):
-#             if status == 'Healthy':
-#                 return 'background-color: #d4edda; color: #155724'
-#             elif status == 'Warning':
-#                 return 'background-color: #fff3cd; color: #856404'
-#             elif status == 'Critical':
-#                 return 'background-color: #f8d7da; color: #721c24'
-#             return ''
-        
-#         styled_df = df_health.style.applymap(style_status, subset=['Status'])
-#         st.dataframe(styled_df, use_container_width=True, hide_index=True)
-        
-#         # System logs
-#         st.subheader("Recent System Logs")
-        
-#         log_entries = [
-#             {'Timestamp': '2024-09-27 10:45:23', 'Level': 'INFO', 'Message': 'Model ensemble prediction completed successfully'},
-#             {'Timestamp': '2024-09-27 10:44:15', 'Level': 'INFO', 'Message': 'Dashboard data refresh completed'},
-#             {'Timestamp': '2024-09-27 10:43:02', 'Level': 'WARNING', 'Message': 'API response time exceeded threshold (1.8s)'},
-#             {'Timestamp': '2024-09-27 10:42:18', 'Level': 'INFO', 'Message': 'Fleet health assessment updated'},
-#             {'Timestamp': '2024-09-27 10:41:33', 'Level': 'INFO', 'Message': 'New RUL predictions generated for 68 engines'},
-#         ]
-        
-#         for log in log_entries:
-#             level = log['Level']
-#             if level == 'ERROR':
-#                 st.error(f"**{log['Timestamp']}** - {log['Message']}")
-#             elif level == 'WARNING':
-#                 st.warning(f"**{log['Timestamp']}** - {log['Message']}")
-#             else:
-#                 st.info(f"**{log['Timestamp']}** - {log['Message']}")
-    
-#     with col2:
-#         st.subheader("Model Drift Detection")
-        
-#         # Generate drift detection data
-#         model_names = ['Ensemble', 'Transformer', 'CNN-LSTM', 'ResNet-LSTM', 'LSTM']
-#         drift_scores = np.random.uniform(0.05, 0.25, len(model_names))
-        
-#         # Create drift monitoring chart
-#         fig = go.Figure()
-        
-#         colors = ['#4CAF50' if score < 0.15 else '#FFB300' if score < 0.25 else '#FF4444' for score in drift_scores]
-        
-#         fig.add_trace(go.Bar(
-#             x=model_names,
-#             y=drift_scores,
-#             marker_color=colors,
-#             text=[f'{score:.3f}' for score in drift_scores],
-#             textposition='outside'
-#         ))
-        
-#         # Add threshold lines
-#         fig.add_hline(y=0.15, line_dash="dash", line_color="orange", 
-#                      annotation_text="Warning Threshold")
-#         fig.add_hline(y=0.25, line_dash="dash", line_color="red", 
-#                      annotation_text="Critical Threshold")
-        
-#         fig.update_layout(
-#             title="Model Drift Scores",
-#             xaxis_title="Model",
-#             yaxis_title="Drift Score",
-#             height=300
-#         )
-        
-#         st.plotly_chart(fig, use_container_width=True)
-        
-#         # Performance degradation alerts
-#         st.subheader("Performance Alerts")
-        
-#         performance_alerts = [
-#             {'Alert': 'Model drift detected in LSTM model', 'Severity': 'Medium', 'Time': '1 hour ago'},
-#             {'Alert': 'API response time increasing', 'Severity': 'Low', 'Time': '15 minutes ago'},
-#             {'Alert': 'Database connection pool 80% utilized', 'Severity': 'Medium', 'Time': '30 minutes ago'},
-#         ]
-        
-#         for alert in performance_alerts:
-#             severity = alert['Severity']
-#             if severity == 'High':
-#                 st.error(f"🔴 **{alert['Alert']}** - {alert['Time']}")
-#             elif severity == 'Medium':
-#                 st.warning(f"🟡 **{alert['Alert']}** - {alert['Time']}")
-#             else:
-#                 st.info(f"🔵 **{alert['Alert']}** - {alert['Time']}")
-        
-#         # System recommendations
-#         st.subheader("System Recommendations")
-        
-#         recommendations = [
-#             "Consider retraining LSTM model due to drift",
-#             "Optimize API endpoints for better response time",
-#             "Schedule database maintenance during low-usage period",
-#             "Update model ensemble weights based on recent performance"
-#         ]
-        
-#         for i, rec in enumerate(recommendations, 1):
-#             st.markdown(f"{i}. {rec}")
-
 if __name__ == "__main__":
     st.set_page_config(page_title="System Performance", page_icon="⚙️", layout="wide")
 
-dashboard_data = {
-    "fleet_health": st.session_state.get("fleet", {}),
-    "performance_metrics": st.session_state.get("performance_metrics", {}),
-}
+    dashboard_data = {
+        "fleet_health": st.session_state.get("fleet", {}),
+        "performance_metrics": st.session_state.get("performance_metrics", {}),
+    }
 
-render(dashboard_data)
+    render(dashboard_data)

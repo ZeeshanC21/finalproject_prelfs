@@ -1,5 +1,5 @@
 """
-Enhanced Engine Details Page - FIXED
+Enhanced Engine Details Page - Updated with Model Alias Support
 Real-time monitoring of individual engines with model predictions
 """
 
@@ -12,6 +12,9 @@ import sys
 import os
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+# Import alias functions
+from config.settings import get_display_name, get_actual_model
 
 def render_engine_details():
     """Render the enhanced engine details page"""
@@ -223,15 +226,12 @@ def render_engine_details():
                 
                 manager = st.session_state.model_manager
                 try:
-                    # ==========================================
-                    # CRITICAL FIX: Pass actual_rul parameter
-                    # ==========================================
                     actual_rul = engine.current_rul
                     
                     ensemble_result = manager.predict_ensemble(
                         sensor_df, 
                         dataset,
-                        actual_rul=actual_rul,  # <-- FIXED: Added missing parameter
+                        actual_rul=actual_rul,
                         sequence_length=50
                     )
                     
@@ -266,6 +266,7 @@ def render_engine_details():
                         error = abs(pred.predicted_rul - actual_rul)
                         error_pct = (error / actual_rul * 100) if actual_rul > 0 else 0
                         
+                        # UPDATED: Use display name (model_name) which already has alias applied
                         pred_data.append({
                             'Model': pred.model_name.replace('_', ' ').title(),
                             'Predicted RUL': pred.predicted_rul,

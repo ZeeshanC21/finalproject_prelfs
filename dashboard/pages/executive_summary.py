@@ -14,7 +14,10 @@ from plotly.subplots import make_subplots
 from datetime import datetime, timedelta
 from typing import Dict, List, Any
 
-from config.settings import config
+from config.settings import (
+    COLORS, STATUS_EMOJI, HEALTH_THRESHOLDS,
+    KPI_DEFINITIONS
+)
 
 def render(dashboard_data: Dict[str, Any]):
     """Render the executive summary page"""

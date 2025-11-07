@@ -15,7 +15,9 @@ from datetime import datetime, timedelta
 from typing import Dict, List, Any
 import random
 
-from config.settings import config
+from config.settings import (
+    COLORS, STATUS_EMOJI, HEALTH_THRESHOLDS
+)
 
 def render(dashboard_data: Dict[str, Any]):
     """Render the flight operations page"""

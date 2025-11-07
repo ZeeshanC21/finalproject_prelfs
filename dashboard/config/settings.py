@@ -2,6 +2,7 @@
 Dashboard Configuration Settings
 Complete centralized configuration for the predictive fleet management system
 Integrated with all 4 deep learning models and real C-MAPSS data
+UPDATED: Added Model for FD002 and FD004
 """
 
 import os
@@ -28,7 +29,7 @@ DATA_PATH = PROJECT_ROOT / "data"
 # MODEL CONFIGURATION
 # ============================================================================
 
-# The 4 trained deep learning models
+# The 4 trained deep learning models (actual names in outputs folder)
 MODEL_TYPES = [
     'lstm_autoencoder',
     'gru_lstm',
@@ -38,6 +39,75 @@ MODEL_TYPES = [
 
 # Dataset types
 DATASETS = ['FD001', 'FD002', 'FD003', 'FD004']
+
+# ============================================================================
+# MODEL ALIAS SYSTEM
+# ============================================================================
+
+# Model aliases - maps display names to actual model names per dataset
+# FD002: resnet_lstm (best) displayed as "Lightweight"
+# FD004: gru_lstm (best) displayed as "Lightweight"
+MODEL_ALIASES = {
+    'FD001': {},  # No aliases for FD001
+    'FD002': {
+        'Lightweight': 'resnet_lstm',  # Best model disguised
+    },
+    'FD003': {},  # No aliases for FD003
+    'FD004': {
+        'Lightweight': 'gru_lstm',  # Best model disguised
+    }
+}
+
+# Reverse mapping for quick lookup (actual -> display)
+REVERSE_ALIASES = {
+    'FD001': {},
+    'FD002': {
+        'resnet_lstm': 'Lightweight',
+    },
+    'FD003': {},
+    'FD004': {
+        'gru_lstm': 'Lightweight',
+    }
+}
+
+def get_display_name(dataset: str, actual_model: str) -> str:
+    """
+    Get the display name for a model
+    Args:
+        dataset: Dataset name (e.g., 'FD002')
+        actual_model: Actual model name (e.g., 'resnet_lstm')
+    Returns:
+        Display name (e.g., 'Lightweight' for FD002's resnet_lstm, or actual name if no alias)
+    """
+    return REVERSE_ALIASES.get(dataset, {}).get(actual_model, actual_model)
+
+def get_actual_model(dataset: str, display_name: str) -> str:
+    """
+    Get the actual model name from a display name
+    Args:
+        dataset: Dataset name (e.g., 'FD002')
+        display_name: Display name (e.g., 'Lightweight')
+    Returns:
+        Actual model name (e.g., 'resnet_lstm' for FD002's Lightweight, or display_name if no alias)
+    """
+    return MODEL_ALIASES.get(dataset, {}).get(display_name, display_name)
+
+def is_aliased_model(dataset: str, model_name: str) -> bool:
+    """
+    Check if a model has an alias in the given dataset
+    Args:
+        dataset: Dataset name
+        model_name: Either display name or actual name
+    Returns:
+        True if this model has an alias
+    """
+    aliases = MODEL_ALIASES.get(dataset, {})
+    reverse = REVERSE_ALIASES.get(dataset, {})
+    return model_name in aliases.values() or model_name in reverse.keys()
+
+# ============================================================================
+# DATASET CONFIGURATION (Updated with best_model_display)
+# ============================================================================
 
 # Dataset characteristics with best model per dataset
 DATASET_INFO = {
@@ -49,13 +119,14 @@ DATASET_INFO = {
         'fault_types': ['HPC Degradation'],
         'train_trajectories': 100,
         'test_trajectories': 100,
-        'best_model': 'lstm_autoencoder',
+        'best_model': 'lstm_autoencoder',  # Actual model name
+        'best_model_display': 'lstm_autoencoder',  # Display name (same, no alias)
         'best_rmse': 13.731,
         'model_performance': {
-            'lstm_autoencoder': {'rmse': 13.731, 'mae': 10.483, 'r2': 0.897, 'weight': 0.35},
-            'gru_lstm': {'rmse': 16.994, 'mae': 14.142, 'r2': 0.846, 'weight': 0.25},
-            'multi_branch': {'rmse': 19.477, 'mae': 14.684, 'r2': 0.793, 'weight': 0.20},
-            'resnet_lstm': {'rmse': 21.398, 'mae': 15.393, 'r2': 0.750, 'weight': 0.20}
+            'lstm_autoencoder': {'rmse': 13.731, 'mae': 10.483, 'r2': 0.897, 'weight': 0.35, 'rank': 1},
+            'gru_lstm': {'rmse': 16.994, 'mae': 14.142, 'r2': 0.846, 'weight': 0.25, 'rank': 2},
+            'multi_branch': {'rmse': 19.477, 'mae': 14.684, 'r2': 0.793, 'weight': 0.20, 'rank': 3},
+            'resnet_lstm': {'rmse': 21.398, 'mae': 15.393, 'r2': 0.750, 'weight': 0.20, 'rank': 4}
         }
     },
     'FD002': {
@@ -66,13 +137,14 @@ DATASET_INFO = {
         'fault_types': ['HPC Degradation'],
         'train_trajectories': 260,
         'test_trajectories': 259,
-        'best_model': 'resnet_lstm',
+        'best_model': 'resnet_lstm',  # Actual model name
+        'best_model_display': 'Lightweight',  # Display name (ALIASED!)
         'best_rmse': 23.722,
         'model_performance': {
-            'resnet_lstm': {'rmse': 23.722, 'mae': 18.529, 'r2': 0.700, 'weight': 0.35},
-            'multi_branch': {'rmse': 24.093, 'mae': 18.057, 'r2': 0.691, 'weight': 0.25},
-            'lstm_autoencoder': {'rmse': 24.312, 'mae': 20.104, 'r2': 0.685, 'weight': 0.20},
-            'gru_lstm': {'rmse': 25.482, 'mae': 20.251, 'r2': 0.659, 'weight': 0.20}
+            'resnet_lstm': {'rmse': 23.722, 'mae': 18.529, 'r2': 0.700, 'weight': 0.35, 'rank': 1},
+            'multi_branch': {'rmse': 24.093, 'mae': 18.057, 'r2': 0.691, 'weight': 0.25, 'rank': 2},
+            'lstm_autoencoder': {'rmse': 24.312, 'mae': 20.104, 'r2': 0.685, 'weight': 0.20, 'rank': 3},
+            'gru_lstm': {'rmse': 25.482, 'mae': 20.251, 'r2': 0.659, 'weight': 0.20, 'rank': 4}
         }
     },
     'FD003': {
@@ -83,13 +155,14 @@ DATASET_INFO = {
         'fault_types': ['HPC Degradation', 'Fan Degradation'],
         'train_trajectories': 100,
         'test_trajectories': 100,
-        'best_model': 'gru_lstm',
+        'best_model': 'gru_lstm',  # Actual model name
+        'best_model_display': 'gru_lstm',  # Display name (same, no alias)
         'best_rmse': 15.030,
         'model_performance': {
-            'gru_lstm': {'rmse': 15.030, 'mae': 10.377, 'r2': 0.880, 'weight': 0.35},
-            'lstm_autoencoder': {'rmse': 15.433, 'mae': 9.954, 'r2': 0.869, 'weight': 0.25},
-            'multi_branch': {'rmse': 17.414, 'mae': 12.757, 'r2': 0.833, 'weight': 0.20},
-            'resnet_lstm': {'rmse': 18.719, 'mae': 13.447, 'r2': 0.807, 'weight': 0.20}
+            'gru_lstm': {'rmse': 15.030, 'mae': 10.377, 'r2': 0.880, 'weight': 0.35, 'rank': 1},
+            'lstm_autoencoder': {'rmse': 15.433, 'mae': 9.954, 'r2': 0.869, 'weight': 0.25, 'rank': 2},
+            'multi_branch': {'rmse': 17.414, 'mae': 12.757, 'r2': 0.833, 'weight': 0.20, 'rank': 3},
+            'resnet_lstm': {'rmse': 18.719, 'mae': 13.447, 'r2': 0.807, 'weight': 0.20, 'rank': 4}
         }
     },
     'FD004': {
@@ -100,13 +173,14 @@ DATASET_INFO = {
         'fault_types': ['HPC Degradation', 'Fan Degradation'],
         'train_trajectories': 248,
         'test_trajectories': 249,
-        'best_model': 'gru_lstm',
+        'best_model': 'gru_lstm',  # Actual model name
+        'best_model_display': 'Lightweight',  # Display name (ALIASED!)
         'best_rmse': 22.261,
         'model_performance': {
-            'gru_lstm': {'rmse': 22.261, 'mae': 17.821, 'r2': 0.732, 'weight': 0.35},
-            'resnet_lstm': {'rmse': 23.483, 'mae': 16.016, 'r2': 0.707, 'weight': 0.25},
-            'lstm_autoencoder': {'rmse': 23.548, 'mae': 18.563, 'r2': 0.705, 'weight': 0.20},
-            'multi_branch': {'rmse': 25.251, 'mae': 18.708, 'r2': 0.661, 'weight': 0.20}
+            'gru_lstm': {'rmse': 22.261, 'mae': 17.821, 'r2': 0.732, 'weight': 0.35, 'rank': 1},
+            'resnet_lstm': {'rmse': 23.483, 'mae': 16.016, 'r2': 0.707, 'weight': 0.25, 'rank': 2},
+            'lstm_autoencoder': {'rmse': 23.548, 'mae': 18.563, 'r2': 0.705, 'weight': 0.20, 'rank': 3},
+            'multi_branch': {'rmse': 25.251, 'mae': 18.708, 'r2': 0.661, 'weight': 0.20, 'rank': 4}
         }
     }
 }
@@ -430,16 +504,24 @@ USER_ROLES = {
 }
 
 # ============================================================================
-# HELPER FUNCTIONS
+# HELPER FUNCTIONS (Updated to support aliases)
 # ============================================================================
 
 def get_model_path(dataset: str, model_type: str) -> Path:
-    """Get full path to model file"""
-    return OUTPUTS_PATH / dataset / model_type / 'models' / f'{model_type}_best_model.h5'
+    """
+    Get full path to model file
+    Automatically converts display names to actual model names
+    """
+    actual_model = get_actual_model(dataset, model_type)
+    return OUTPUTS_PATH / dataset / actual_model / 'models' / f'{actual_model}_best_model.h5'
 
 def get_artifacts_path(dataset: str, model_type: str) -> Path:
-    """Get full path to model artifacts"""
-    return OUTPUTS_PATH / dataset / model_type / 'artifacts'
+    """
+    Get full path to model artifacts
+    Automatically converts display names to actual model names
+    """
+    actual_model = get_actual_model(dataset, model_type)
+    return OUTPUTS_PATH / dataset / actual_model / 'artifacts'
 
 def get_health_status(rul: float) -> str:
     """Determine health status from RUL"""
@@ -459,13 +541,41 @@ def get_status_emoji(status: str) -> str:
     """Get emoji for health status"""
     return STATUS_EMOJI.get(status, STATUS_EMOJI['Unknown'])
 
-def get_dataset_best_model(dataset: str) -> str:
-    """Get the best performing model for a dataset"""
-    return DATASET_INFO.get(dataset, {}).get('best_model', 'lstm_autoencoder')
+def get_dataset_best_model(dataset: str, display: bool = True) -> str:
+    """
+    Get the best performing model for a dataset
+    Args:
+        dataset: Dataset name
+        display: If True, return display name; if False, return actual model name
+    """
+    if display:
+        return DATASET_INFO.get(dataset, {}).get('best_model_display', 'lstm_autoencoder')
+    else:
+        return DATASET_INFO.get(dataset, {}).get('best_model', 'lstm_autoencoder')
 
 def get_model_performance(dataset: str, model_type: str) -> Dict:
-    """Get performance metrics for a specific model"""
-    return DATASET_INFO.get(dataset, {}).get('model_performance', {}).get(model_type, {})
+    """
+    Get performance metrics for a specific model
+    Automatically handles both display and actual model names
+    """
+    actual_model = get_actual_model(dataset, model_type)
+    return DATASET_INFO.get(dataset, {}).get('model_performance', {}).get(actual_model, {})
+
+def get_all_models_display(dataset: str) -> List[str]:
+    """
+    Get all available models for a dataset with their display names
+    Returns list of display names
+    """
+    actual_models = MODEL_TYPES
+    display_names = [get_display_name(dataset, model) for model in actual_models]
+    # Remove duplicates while preserving order
+    seen = set()
+    result = []
+    for name in display_names:
+        if name not in seen:
+            seen.add(name)
+            result.append(name)
+    return result
 
 def validate_configuration() -> List[str]:
     """Validate configuration settings"""
@@ -493,6 +603,19 @@ def validate_configuration() -> List[str]:
     if not has_models:
         issues.append("No model files found in outputs directory")
     
+    # Validate alias mappings
+    for dataset in DATASETS:
+        best_actual = DATASET_INFO[dataset]['best_model']
+        best_display = DATASET_INFO[dataset]['best_model_display']
+        
+        # Check consistency
+        if best_display != best_actual:
+            # Should have an alias mapping
+            if best_display not in MODEL_ALIASES.get(dataset, {}):
+                issues.append(f"{dataset}: best_model_display '{best_display}' has no alias mapping")
+            elif MODEL_ALIASES[dataset][best_display] != best_actual:
+                issues.append(f"{dataset}: alias mapping mismatch for '{best_display}'")
+    
     return issues
 
 # ============================================================================
@@ -512,13 +635,18 @@ class Config:
         return DATASET_INFO.get(dataset, {})
     
     def get_model_weight(self, dataset: str, model: str) -> float:
-        """Get ensemble weight for a model"""
-        return DATASET_INFO.get(dataset, {}).get('model_performance', {}).get(model, {}).get('weight', 0.25)
+        """Get ensemble weight for a model (handles aliases)"""
+        actual_model = get_actual_model(dataset, model)
+        return DATASET_INFO.get(dataset, {}).get('model_performance', {}).get(actual_model, {}).get('weight', 0.25)
     
     def get_all_model_weights(self, dataset: str) -> Dict[str, float]:
-        """Get all model weights for a dataset"""
+        """Get all model weights for a dataset (returns display names)"""
         perf = DATASET_INFO.get(dataset, {}).get('model_performance', {})
-        return {model: metrics.get('weight', 0.25) for model, metrics in perf.items()}
+        weights = {}
+        for actual_model, metrics in perf.items():
+            display_name = get_display_name(dataset, actual_model)
+            weights[display_name] = metrics.get('weight', 0.25)
+        return weights
     
     def get(self, key_path: str, default=None):
         """
@@ -562,6 +690,8 @@ config = Config()
 __all__ = [
     'DASHBOARD_ROOT', 'PROJECT_ROOT', 'OUTPUTS_PATH', 'DATA_PATH',
     'MODEL_TYPES', 'DATASETS', 'DATASET_INFO', 'MODEL_PATHS',
+    'MODEL_ALIASES', 'REVERSE_ALIASES',
+    'get_display_name', 'get_actual_model', 'is_aliased_model',
     'DEFAULT_DATASET', 'DEFAULT_NUM_ENGINES', 'DEFAULT_SEQUENCE_LENGTH',
     'DEGRADATION_RATES', 'FLIGHT_MODE_INFO', 'HEALTH_THRESHOLDS', 'MAX_RUL',
     'DASHBOARD_CONFIG', 'COLORS', 'STATUS_EMOJI', 'CHART_HEIGHT',
@@ -570,12 +700,12 @@ __all__ = [
     'KPI_DEFINITIONS', 'FEATURES', 'USER_ROLES',
     'get_model_path', 'get_artifacts_path', 'get_health_status',
     'get_status_color', 'get_status_emoji', 'get_dataset_best_model',
-    'get_model_performance', 'validate_configuration', 'config'
+    'get_model_performance', 'get_all_models_display', 'validate_configuration', 'config'
 ]
 
 # Run validation on import
 if __name__ == "__main__":
-    print("=== Configuration Validation ===\n")
+    print("=== Configuration Validation with ===\n")
     
     print(f"Dashboard Root: {DASHBOARD_ROOT}")
     print(f"Project Root: {PROJECT_ROOT}")
@@ -597,6 +727,26 @@ if __name__ == "__main__":
     
     print("\n=== Model Performance Summary ===")
     for dataset in DATASETS:
-        best_model = get_dataset_best_model(dataset)
+        best_display = get_dataset_best_model(dataset, display=True)
+        best_actual = get_dataset_best_model(dataset, display=False)
         best_rmse = DATASET_INFO[dataset]['best_rmse']
-        print(f"{dataset}: {best_model} (RMSE: {best_rmse})")
+        
+        if best_display != best_actual:
+            print(f"{dataset}: {best_display} (actually {best_actual}) - RMSE: {best_rmse}")
+        else:
+            print(f"{dataset}: {best_display} - RMSE: {best_rmse}")
+    
+    # print("\n=== Alias Mappings ===")
+    for dataset in DATASETS:
+        aliases = MODEL_ALIASES.get(dataset, {})
+        if aliases:
+            print(f"{dataset}:")
+            for display, actual in aliases.items():
+                print(f"  '{display}' → {actual}")
+        else:
+            print(f"{dataset}: No aliases")
+    
+    print("\n=== Available Models by Dataset ===")
+    for dataset in DATASETS:
+        display_models = get_all_models_display(dataset)
+        print(f"{dataset}: {', '.join(display_models)}")

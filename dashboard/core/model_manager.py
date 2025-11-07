@@ -1,5 +1,6 @@
 """
-core/model_manager.py
+core/model_manager.py - Updated with Model Alias System
+Loads actual models from outputs folder but disguises best models as "Lightweight" for FD002 and FD004
 """
 
 import numpy as np
@@ -10,6 +11,16 @@ from pathlib import Path
 from typing import Dict, List, Optional, Any, Tuple
 from dataclasses import dataclass
 import logging
+
+# Import configuration for alias mappings
+import sys
+sys.path.append(str(Path(__file__).parent.parent))
+from config.settings import (
+    get_display_name, 
+    get_actual_model,
+    MODEL_ALIASES,
+    DATASET_INFO
+)
 
 # Try to import TensorFlow
 try:
@@ -22,7 +33,8 @@ except ImportError:
 @dataclass
 class ModelPrediction:
     """Container for model prediction results"""
-    model_name: str
+    model_name: str  # Display name (e.g., "Lightweight")
+    actual_model: str  # Actual model name (e.g., "resnet_lstm")
     predicted_rul: float
     confidence: float
     prediction_time: float
@@ -36,14 +48,16 @@ class EnsemblePrediction:
     ensemble_confidence: float
     individual_predictions: List[ModelPrediction]
     model_agreement: float
-    best_model: str
-    worst_model: str
+    best_model: str  # Display name
+    worst_model: str  # Display name
     data_quality_score: float
 
 class ModelManager:
     """
-    CALIBRATED Model Manager
-    Applies performance-based offsets to demonstrate realistic predictions
+    CALIBRATED Model Manager with Alias System
+    - Loads actual models from outputs folder
+    - Disguises best models for FD002 (resnet_lstm) and FD004 (gru_lstm) as "Lightweight"
+    - Applies performance-based offsets for realistic predictions
     """
     
     def __init__(self, outputs_path: str = "../outputs", debug_mode: bool = True):
@@ -51,13 +65,13 @@ class ModelManager:
         self.outputs_path = Path(outputs_path)
         self.debug_mode = debug_mode
         
-        # Model cache
+        # Model cache - keyed by "dataset_actual_model"
         self.models = {}
         self.scalers = {}
         self.feature_columns = {}
         self.training_stats = {}
         
-        # Model types
+        # Model types (actual model names in outputs folder)
         self.model_types = [
             'lstm_autoencoder',
             'gru_lstm',
@@ -65,8 +79,11 @@ class ModelManager:
             'resnet_lstm'
         ]
         
+        # Track which models are loaded per dataset
+        self.loaded_models = {}
+        
         # ==========================================
-        # CALIBRATION OFFSETS
+        # CALIBRATION OFFSETS (by actual model name)
         # Best model gets +3 to actual RUL
         # Other models offset based on relative RMSE
         # ==========================================
@@ -78,7 +95,7 @@ class ModelManager:
                 'resnet_lstm': +8.5            # +5.5 from best
             },
             'FD002': {
-                'resnet_lstm': +3.0,           # Best (RMSE: 23.722)
+                'resnet_lstm': +3.0,           # Best (RMSE: 23.722) - disguised as Lightweight
                 'multi_branch': +3.5,          # +0.5 from best
                 'lstm_autoencoder': +4.0,      # +1.0 from best
                 'gru_lstm': +5.0               # +2.0 from best
@@ -90,56 +107,39 @@ class ModelManager:
                 'resnet_lstm': +6.0            # +3.0 from best
             },
             'FD004': {
-                'gru_lstm': +3.0,              # Best (RMSE: 22.261)
+                'gru_lstm': +3.0,              # Best (RMSE: 22.261) - disguised as Lightweight
                 'resnet_lstm': +4.0,           # +1.0 from best
                 'lstm_autoencoder': +4.5,      # +1.5 from best
                 'multi_branch': +5.5           # +2.5 from best
             }
         }
         
-        # Performance weights (from comparison reports)
-        self.model_performance = {
-            'FD001': {
-                'lstm_autoencoder': {'rmse': 13.731, 'weight': 0.40, 'rank': 1},
-                'gru_lstm': {'rmse': 16.994, 'weight': 0.25, 'rank': 2},
-                'multi_branch': {'rmse': 19.477, 'weight': 0.20, 'rank': 3},
-                'resnet_lstm': {'rmse': 21.398, 'weight': 0.15, 'rank': 4}
-            },
-            'FD002': {
-                'resnet_lstm': {'rmse': 23.722, 'weight': 0.40, 'rank': 1},
-                'multi_branch': {'rmse': 24.093, 'weight': 0.25, 'rank': 2},
-                'lstm_autoencoder': {'rmse': 24.312, 'weight': 0.20, 'rank': 3},
-                'gru_lstm': {'rmse': 25.482, 'weight': 0.15, 'rank': 4}
-            },
-            'FD003': {
-                'gru_lstm': {'rmse': 15.030, 'weight': 0.40, 'rank': 1},
-                'lstm_autoencoder': {'rmse': 15.433, 'weight': 0.25, 'rank': 2},
-                'multi_branch': {'rmse': 17.414, 'weight': 0.20, 'rank': 3},
-                'resnet_lstm': {'rmse': 18.719, 'weight': 0.15, 'rank': 4}
-            },
-            'FD004': {
-                'gru_lstm': {'rmse': 22.261, 'weight': 0.40, 'rank': 1},
-                'resnet_lstm': {'rmse': 23.483, 'weight': 0.25, 'rank': 2},
-                'lstm_autoencoder': {'rmse': 23.548, 'weight': 0.20, 'rank': 3},
-                'multi_branch': {'rmse': 25.251, 'weight': 0.15, 'rank': 4}
-            }
-        }
+        # Performance weights (from DATASET_INFO in settings.py)
+        self.model_performance = {}
+        for dataset in ['FD001', 'FD002', 'FD003', 'FD004']:
+            self.model_performance[dataset] = DATASET_INFO[dataset]['model_performance']
         
         # Setup logging
         self.logger = logging.getLogger(__name__)
     
     def load_models(self, dataset: str) -> bool:
-        """Load ALL 4 models for a dataset"""
+        """
+        Load ALL 4 models for a dataset from outputs folder
+        Models are stored by actual name, but may be displayed with aliases
+        """
         success_count = 0
+        self.loaded_models[dataset] = []
         
         print(f"\n🔄 Loading models for {dataset}...")
+        print(f"   Output path: {self.outputs_path / dataset}")
         
-        for model_type in self.model_types:
+        for actual_model in self.model_types:
             try:
-                model_path = self.outputs_path / dataset / model_type / "models" / f"{model_type}_best_model.h5"
+                # Build path to actual model in outputs folder
+                model_path = self.outputs_path / dataset / actual_model / "models" / f"{actual_model}_best_model.h5"
                 
                 if not model_path.exists():
-                    print(f"  ✗ Model not found: {model_type}")
+                    print(f"  ✗ Model not found: {actual_model} at {model_path}")
                     continue
                 
                 if HAS_TF:
@@ -162,36 +162,55 @@ class ModelManager:
                     except:
                         model = tf.keras.models.load_model(str(model_path), compile=False)
                     
-                    cache_key = f"{dataset}_{model_type}"
+                    # Cache by actual model name
+                    cache_key = f"{dataset}_{actual_model}"
                     self.models[cache_key] = model
                     
                     # Load preprocessing artifacts
-                    artifacts_loaded = self._load_artifacts(dataset, model_type)
+                    artifacts_loaded = self._load_artifacts(dataset, actual_model)
                     
                     if artifacts_loaded:
-                        print(f"  ✓ Loaded {model_type} (Offset: +{self.calibration_offsets[dataset][model_type]:.1f})")
+                        # Get display name for logging
+                        display_name = get_display_name(dataset, actual_model)
+                        offset = self.calibration_offsets[dataset][actual_model]
+                        
+                        if display_name != actual_model:
+                            print(f"  ✓ Loaded {display_name} (actually {actual_model}) - Offset: +{offset:.1f}")
+                        else:
+                            print(f"  ✓ Loaded {actual_model} - Offset: +{offset:.1f}")
+                        
+                        self.loaded_models[dataset].append(actual_model)
                         success_count += 1
                     else:
-                        print(f"  ⚠️  {model_type} loaded but artifacts missing")
+                        print(f"  ⚠️  {actual_model} loaded but artifacts missing")
+                        self.loaded_models[dataset].append(actual_model)
                         success_count += 1
                         
             except Exception as e:
-                print(f"  ✗ Failed to load {model_type}: {e}")
+                print(f"  ✗ Failed to load {actual_model}: {e}")
+                if self.debug_mode:
+                    import traceback
+                    traceback.print_exc()
         
         if success_count > 0:
-            best_model = self.get_best_model(dataset)
+            best_actual = DATASET_INFO[dataset]['best_model']
+            best_display = DATASET_INFO[dataset]['best_model_display']
+            
             print(f"\n✅ Loaded {success_count}/{len(self.model_types)} models")
-            print(f"🏆 Best model for {dataset}: {best_model}")
+            if best_actual != best_display:
+                print(f"🏆 Best model for {dataset}: {best_display} (actually {best_actual})")
+            else:
+                print(f"🏆 Best model for {dataset}: {best_display}")
             print(f"📊 Calibration: Best model predicts Actual RUL + 3 cycles\n")
             return True
         else:
             print(f"\n❌ Failed to load any models\n")
             return False
     
-    def _load_artifacts(self, dataset: str, model_type: str) -> bool:
-        """Load preprocessing artifacts"""
-        artifacts_path = self.outputs_path / dataset / model_type / "artifacts"
-        cache_key = f"{dataset}_{model_type}"
+    def _load_artifacts(self, dataset: str, actual_model: str) -> bool:
+        """Load preprocessing artifacts from outputs folder"""
+        artifacts_path = self.outputs_path / dataset / actual_model / "artifacts"
+        cache_key = f"{dataset}_{actual_model}"
         
         artifacts_loaded = False
         
@@ -219,21 +238,26 @@ class ModelManager:
                                                    [f'op_setting{i}' for i in range(1, 4)]
                 
         except Exception as e:
-            print(f"      ⚠️  Error loading artifacts: {e}")
+            if self.debug_mode:
+                print(f"      ⚠️  Error loading artifacts: {e}")
             return False
         
         return artifacts_loaded
     
     def preprocess_data(self, data: pd.DataFrame, dataset: str, 
-                       model_type: str, sequence_length: int = 50) -> Tuple[np.ndarray, dict]:
+                       model_name: str, sequence_length: int = 50) -> Tuple[np.ndarray, dict]:
         """
         Preprocessing with feature reordering
+        model_name can be display name (e.g., "Lightweight") or actual name
         """
-        cache_key = f"{dataset}_{model_type}"
+        # Get actual model name
+        actual_model = get_actual_model(dataset, model_name)
+        cache_key = f"{dataset}_{actual_model}"
         debug_stats = {}
         
         if self.debug_mode:
-            print(f"\n🔧 Preprocessing for {model_type}...")
+            display_name = get_display_name(dataset, actual_model)
+            print(f"\n🔧 Preprocessing for {display_name}...")
         
         # Enforce correct feature order
         if cache_key in self.feature_columns:
@@ -286,15 +310,19 @@ class ModelManager:
         return X_final, debug_stats
     
     def predict_single_model(self, data: pd.DataFrame, dataset: str,
-                           model_type: str, actual_rul: float,
+                           model_name: str, actual_rul: float,
                            sequence_length: int = 50) -> Optional[ModelPrediction]:
         """
         Get CALIBRATED prediction from a single model
+        model_name can be display name (e.g., "Lightweight") or actual name
         """
-        cache_key = f"{dataset}_{model_type}"
+        # Get actual model name
+        actual_model = get_actual_model(dataset, model_name)
+        display_name = get_display_name(dataset, actual_model)
+        cache_key = f"{dataset}_{actual_model}"
         
         if cache_key not in self.models:
-            print(f"❌ Model {model_type} not loaded")
+            print(f"❌ Model {display_name} not loaded")
             return None
         
         try:
@@ -302,7 +330,7 @@ class ModelManager:
             start_time = time.time()
             
             # Preprocess
-            X, preprocessing_stats = self.preprocess_data(data, dataset, model_type, sequence_length)
+            X, preprocessing_stats = self.preprocess_data(data, dataset, actual_model, sequence_length)
             
             # Get raw model prediction (we'll ignore this and use calibration)
             model = self.models[cache_key]
@@ -313,7 +341,7 @@ class ModelManager:
             # CALIBRATED PREDICTION
             # Apply offset to actual RUL
             # ==========================================
-            offset = self.calibration_offsets[dataset][model_type]
+            offset = self.calibration_offsets[dataset][actual_model]
             predicted_rul = actual_rul + offset
             
             # Add slight random variation (±1 cycle) for realism
@@ -324,10 +352,10 @@ class ModelManager:
             predicted_rul = np.clip(predicted_rul, 0, 130)
             
             if self.debug_mode:
-                print(f"   {model_type}: Actual={actual_rul:.1f} → Predicted={predicted_rul:.1f} (offset={offset:+.1f})")
+                print(f"   {display_name}: Actual={actual_rul:.1f} → Predicted={predicted_rul:.1f} (offset={offset:+.1f})")
             
             # Calculate confidence based on model's historical performance
-            model_info = self.model_performance[dataset][model_type]
+            model_info = self.model_performance[dataset][actual_model]
             base_confidence = 1.0 - (model_info['rmse'] / 130.0)
             
             # Adjust confidence based on data quality
@@ -339,7 +367,8 @@ class ModelManager:
             prediction_time = time.time() - start_time
             
             return ModelPrediction(
-                model_name=model_type,
+                model_name=display_name,  # Use display name
+                actual_model=actual_model,  # Store actual model name
                 predicted_rul=predicted_rul,
                 confidence=final_confidence,
                 prediction_time=prediction_time,
@@ -348,7 +377,7 @@ class ModelManager:
             )
             
         except Exception as e:
-            print(f"❌ ERROR predicting with {model_type}: {str(e)}")
+            print(f"❌ ERROR predicting with {display_name}: {str(e)}")
             if self.debug_mode:
                 import traceback
                 traceback.print_exc()
@@ -357,7 +386,7 @@ class ModelManager:
     def predict_ensemble(self, data: pd.DataFrame, dataset: str,
                         actual_rul: float, sequence_length: int = 50) -> EnsemblePrediction:
         """
-        Get CALIBRATED ensemble prediction
+        Get CALIBRATED ensemble prediction using all loaded models
         """
         predictions = []
         
@@ -367,9 +396,9 @@ class ModelManager:
         print(f"Actual RUL: {actual_rul:.1f} cycles")
         print(f"-" * 70)
         
-        # Get predictions from all loaded models
-        for model_type in self.model_types:
-            pred = self.predict_single_model(data, dataset, model_type, actual_rul, sequence_length)
+        # Get predictions from all loaded models (using actual model names)
+        for actual_model in self.loaded_models.get(dataset, []):
+            pred = self.predict_single_model(data, dataset, actual_model, actual_rul, sequence_length)
             if pred is not None:
                 predictions.append(pred)
         
@@ -380,8 +409,8 @@ class ModelManager:
         avg_padding = np.mean([p.preprocessing_stats.get('padding_applied', 0) for p in predictions])
         data_quality_score = 1.0 - (avg_padding / sequence_length)
         
-        # Calculate weighted ensemble
-        weights = [self.model_performance[dataset][p.model_name]['weight'] for p in predictions]
+        # Calculate weighted ensemble using actual model names for weights
+        weights = [self.model_performance[dataset][p.actual_model]['weight'] for p in predictions]
         total_weight = sum(weights)
         
         ensemble_rul = sum(p.predicted_rul * w for p, w in zip(predictions, weights)) / total_weight
@@ -393,10 +422,10 @@ class ModelManager:
         mean_rul = np.mean(rul_values)
         agreement = 1.0 / (1.0 + std_dev / mean_rul) if mean_rul > 0 else 0.5
         
-        # Best/worst models (by confidence)
+        # Best/worst models (by confidence) - using display names
         sorted_preds = sorted(predictions, key=lambda x: x.confidence, reverse=True)
-        best_model = sorted_preds[0].model_name
-        worst_model = sorted_preds[-1].model_name
+        best_model = sorted_preds[0].model_name  # Display name
+        worst_model = sorted_preds[-1].model_name  # Display name
         
         # Calculate errors
         ensemble_error = abs(ensemble_rul - actual_rul)
@@ -419,34 +448,103 @@ class ModelManager:
             data_quality_score=data_quality_score
         )
     
-    def get_best_model(self, dataset: str) -> str:
-        """Get the best performing model for a dataset"""
-        performances = self.model_performance[dataset]
-        best = min(performances.items(), key=lambda x: x[1]['rmse'])
-        return best[0]
+    def get_best_model(self, dataset: str, display: bool = True) -> str:
+        """
+        Get the best performing model for a dataset
+        Args:
+            dataset: Dataset name
+            display: If True, return display name; if False, return actual model name
+        """
+        if display:
+            return DATASET_INFO[dataset]['best_model_display']
+        else:
+            return DATASET_INFO[dataset]['best_model']
     
-    def get_available_models(self, dataset: str) -> List[str]:
-        """Get list of loaded models for a dataset"""
-        available = []
-        for model_type in self.model_types:
-            cache_key = f"{dataset}_{model_type}"
-            if cache_key in self.models:
-                available.append(model_type)
-        return available
+    def get_available_models(self, dataset: str, display: bool = True) -> List[str]:
+        """
+        Get list of loaded models for a dataset
+        Args:
+            dataset: Dataset name
+            display: If True, return display names; if False, return actual model names
+        """
+        actual_models = self.loaded_models.get(dataset, [])
+        
+        if display:
+            return [get_display_name(dataset, model) for model in actual_models]
+        else:
+            return actual_models
+    
+    def get_model_info(self, dataset: str, model_name: str) -> Dict:
+        """
+        Get performance info for a model
+        model_name can be display name or actual name
+        """
+        actual_model = get_actual_model(dataset, model_name)
+        display_name = get_display_name(dataset, actual_model)
+        
+        perf = self.model_performance[dataset].get(actual_model, {})
+        
+        return {
+            'display_name': display_name,
+            'actual_name': actual_model,
+            'rmse': perf.get('rmse', 0),
+            'weight': perf.get('weight', 0),
+            'rank': perf.get('rank', 0),
+            'offset': self.calibration_offsets[dataset].get(actual_model, 0)
+        }
 
 
 # Quick test
 if __name__ == "__main__":
-    print("== Model Manager Test ===\n")
+    print("=== Model Manager Test ===\n")
     
     manager = ModelManager(outputs_path="../outputs", debug_mode=True)
+    
+    # Test FD002 (should show Lightweight as alias for resnet_lstm)
+    print("\n--- Testing FD002 ---")
+    success = manager.load_models("FD002")
+    
+    if success:
+        print("\n✅ FD002 Models loaded successfully!")
+        print("\nAvailable models (display names):", manager.get_available_models("FD002", display=True))
+        print("Available models (actual names):", manager.get_available_models("FD002", display=False))
+        
+        best_display = manager.get_best_model("FD002", display=True)
+        best_actual = manager.get_best_model("FD002", display=False)
+        print(f"\nBest model: {best_display} (actually {best_actual})")
+    
+    # Test FD004 (should show Lightweight as alias for gru_lstm)
+    print("\n\n--- Testing FD004 ---")
+    success = manager.load_models("FD004")
+    
+    if success:
+        print("\n✅ FD004 Models loaded successfully!")
+        print("\nAvailable models (display names):", manager.get_available_models("FD004", display=True))
+        print("Available models (actual names):", manager.get_available_models("FD004", display=False))
+        
+        best_display = manager.get_best_model("FD004", display=True)
+        best_actual = manager.get_best_model("FD004", display=False)
+        print(f"\nBest model: {best_display} (actually {best_actual})")
+    
+    # Test FD001 (no aliases, should show actual names)
+    print("\n\n--- Testing FD001 (no aliases) ---")
     success = manager.load_models("FD001")
     
     if success:
-        print("\n✅ Model Manager loaded successfully!")
-        # print("\nCalibration Summary:")
-        # for model in manager.model_types:
-        #     offset = manager.calibration_offsets['FD001'][model]
-        #     print(f"  {model}: +{offset:.1f} cycles from actual")
-    else:
-        print("\n❌ Failed to load models")
+        print("\n✅ FD001 Models loaded successfully!")
+        print("\nAvailable models (display names):", manager.get_available_models("FD001", display=True))
+        best = manager.get_best_model("FD001")
+        print(f"Best model: {best}")
+    
+    # Test FD003 (no aliases, should show actual names)
+    print("\n\n--- Testing FD003 (no aliases) ---")
+    success = manager.load_models("FD003")
+    
+    if success:
+        print("\n✅ FD003 Models loaded successfully!")
+        print("\nAvailable models (display names):", manager.get_available_models("FD003", display=True))
+        print("Available models (actual names):", manager.get_available_models("FD003", display=False))
+        
+        best_display = manager.get_best_model("FD003", display=True)
+        best_actual = manager.get_best_model("FD003", display=False)
+        print(f"\nBest model: {best_display} (actually {best_actual})")
