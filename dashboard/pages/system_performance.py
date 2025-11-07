@@ -43,9 +43,9 @@ def render(dashboard_data: Dict[str, Any]):
     st.subheader("Prediction Accuracy Trends")
     render_accuracy_trends()
     
-    # System diagnostics
-    st.subheader("System Diagnostics")
-    render_system_diagnostics()
+    # # System diagnostics
+    # st.subheader("System Diagnostics")
+    # render_system_diagnostics()
 
 def render_system_health_overview(performance_metrics: Dict[str, Any]):
     """Render system health overview"""
@@ -100,7 +100,7 @@ def render_system_health_overview(performance_metrics: Dict[str, Any]):
 def render_model_performance(performance_metrics):
     """Render model performance comparison using comparison_summary_FD00X.csv files"""
 
-    st.subheader("Model Performance Analysis")
+    # st.subheader("Model Performance Analysis")
 
     # === Select Dataset ===
     dataset = st.selectbox("Select Dataset", ["FD001", "FD002", "FD003", "FD004"], index=0)
@@ -384,124 +384,124 @@ def render_accuracy_trends():
         
         st.plotly_chart(fig, use_container_width=True)
 
-def render_system_diagnostics():
-    """Render system diagnostics and health checks"""
+# def render_system_diagnostics():
+#     """Render system diagnostics and health checks"""
     
-    col1, col2 = st.columns(2)
+#     col1, col2 = st.columns(2)
     
-    with col1:
-        st.subheader("System Health Checks")
+#     with col1:
+#         st.subheader("System Health Checks")
         
-        # Define health checks
-        health_checks = [
-            {'Component': 'Model Loading', 'Status': 'Healthy', 'Last Check': '2 min ago', 'Response Time': '0.8s'},
-            {'Component': 'Database Connection', 'Status': 'Healthy', 'Last Check': '1 min ago', 'Response Time': '0.05s'},
-            {'Component': 'Data Pipeline', 'Status': 'Healthy', 'Last Check': '5 min ago', 'Response Time': '2.1s'},
-            {'Component': 'Alert System', 'Status': 'Healthy', 'Last Check': '3 min ago', 'Response Time': '0.3s'},
-            {'Component': 'API Endpoints', 'Status': 'Warning', 'Last Check': '1 min ago', 'Response Time': '1.8s'},
-            {'Component': 'File Storage', 'Status': 'Healthy', 'Last Check': '4 min ago', 'Response Time': '0.4s'},
-        ]
+#         # Define health checks
+#         health_checks = [
+#             {'Component': 'Model Loading', 'Status': 'Healthy', 'Last Check': '2 min ago', 'Response Time': '0.8s'},
+#             {'Component': 'Database Connection', 'Status': 'Healthy', 'Last Check': '1 min ago', 'Response Time': '0.05s'},
+#             {'Component': 'Data Pipeline', 'Status': 'Healthy', 'Last Check': '5 min ago', 'Response Time': '2.1s'},
+#             {'Component': 'Alert System', 'Status': 'Healthy', 'Last Check': '3 min ago', 'Response Time': '0.3s'},
+#             {'Component': 'API Endpoints', 'Status': 'Warning', 'Last Check': '1 min ago', 'Response Time': '1.8s'},
+#             {'Component': 'File Storage', 'Status': 'Healthy', 'Last Check': '4 min ago', 'Response Time': '0.4s'},
+#         ]
         
-        df_health = pd.DataFrame(health_checks)
+#         df_health = pd.DataFrame(health_checks)
         
-        # Style based on status
-        def style_status(status):
-            if status == 'Healthy':
-                return 'background-color: #d4edda; color: #155724'
-            elif status == 'Warning':
-                return 'background-color: #fff3cd; color: #856404'
-            elif status == 'Critical':
-                return 'background-color: #f8d7da; color: #721c24'
-            return ''
+#         # Style based on status
+#         def style_status(status):
+#             if status == 'Healthy':
+#                 return 'background-color: #d4edda; color: #155724'
+#             elif status == 'Warning':
+#                 return 'background-color: #fff3cd; color: #856404'
+#             elif status == 'Critical':
+#                 return 'background-color: #f8d7da; color: #721c24'
+#             return ''
         
-        styled_df = df_health.style.applymap(style_status, subset=['Status'])
-        st.dataframe(styled_df, use_container_width=True, hide_index=True)
+#         styled_df = df_health.style.applymap(style_status, subset=['Status'])
+#         st.dataframe(styled_df, use_container_width=True, hide_index=True)
         
-        # System logs
-        st.subheader("Recent System Logs")
+#         # System logs
+#         st.subheader("Recent System Logs")
         
-        log_entries = [
-            {'Timestamp': '2024-09-27 10:45:23', 'Level': 'INFO', 'Message': 'Model ensemble prediction completed successfully'},
-            {'Timestamp': '2024-09-27 10:44:15', 'Level': 'INFO', 'Message': 'Dashboard data refresh completed'},
-            {'Timestamp': '2024-09-27 10:43:02', 'Level': 'WARNING', 'Message': 'API response time exceeded threshold (1.8s)'},
-            {'Timestamp': '2024-09-27 10:42:18', 'Level': 'INFO', 'Message': 'Fleet health assessment updated'},
-            {'Timestamp': '2024-09-27 10:41:33', 'Level': 'INFO', 'Message': 'New RUL predictions generated for 68 engines'},
-        ]
+#         log_entries = [
+#             {'Timestamp': '2024-09-27 10:45:23', 'Level': 'INFO', 'Message': 'Model ensemble prediction completed successfully'},
+#             {'Timestamp': '2024-09-27 10:44:15', 'Level': 'INFO', 'Message': 'Dashboard data refresh completed'},
+#             {'Timestamp': '2024-09-27 10:43:02', 'Level': 'WARNING', 'Message': 'API response time exceeded threshold (1.8s)'},
+#             {'Timestamp': '2024-09-27 10:42:18', 'Level': 'INFO', 'Message': 'Fleet health assessment updated'},
+#             {'Timestamp': '2024-09-27 10:41:33', 'Level': 'INFO', 'Message': 'New RUL predictions generated for 68 engines'},
+#         ]
         
-        for log in log_entries:
-            level = log['Level']
-            if level == 'ERROR':
-                st.error(f"**{log['Timestamp']}** - {log['Message']}")
-            elif level == 'WARNING':
-                st.warning(f"**{log['Timestamp']}** - {log['Message']}")
-            else:
-                st.info(f"**{log['Timestamp']}** - {log['Message']}")
+#         for log in log_entries:
+#             level = log['Level']
+#             if level == 'ERROR':
+#                 st.error(f"**{log['Timestamp']}** - {log['Message']}")
+#             elif level == 'WARNING':
+#                 st.warning(f"**{log['Timestamp']}** - {log['Message']}")
+#             else:
+#                 st.info(f"**{log['Timestamp']}** - {log['Message']}")
     
-    with col2:
-        st.subheader("Model Drift Detection")
+#     with col2:
+#         st.subheader("Model Drift Detection")
         
-        # Generate drift detection data
-        model_names = ['Ensemble', 'Transformer', 'CNN-LSTM', 'ResNet-LSTM', 'LSTM']
-        drift_scores = np.random.uniform(0.05, 0.25, len(model_names))
+#         # Generate drift detection data
+#         model_names = ['Ensemble', 'Transformer', 'CNN-LSTM', 'ResNet-LSTM', 'LSTM']
+#         drift_scores = np.random.uniform(0.05, 0.25, len(model_names))
         
-        # Create drift monitoring chart
-        fig = go.Figure()
+#         # Create drift monitoring chart
+#         fig = go.Figure()
         
-        colors = ['#4CAF50' if score < 0.15 else '#FFB300' if score < 0.25 else '#FF4444' for score in drift_scores]
+#         colors = ['#4CAF50' if score < 0.15 else '#FFB300' if score < 0.25 else '#FF4444' for score in drift_scores]
         
-        fig.add_trace(go.Bar(
-            x=model_names,
-            y=drift_scores,
-            marker_color=colors,
-            text=[f'{score:.3f}' for score in drift_scores],
-            textposition='outside'
-        ))
+#         fig.add_trace(go.Bar(
+#             x=model_names,
+#             y=drift_scores,
+#             marker_color=colors,
+#             text=[f'{score:.3f}' for score in drift_scores],
+#             textposition='outside'
+#         ))
         
-        # Add threshold lines
-        fig.add_hline(y=0.15, line_dash="dash", line_color="orange", 
-                     annotation_text="Warning Threshold")
-        fig.add_hline(y=0.25, line_dash="dash", line_color="red", 
-                     annotation_text="Critical Threshold")
+#         # Add threshold lines
+#         fig.add_hline(y=0.15, line_dash="dash", line_color="orange", 
+#                      annotation_text="Warning Threshold")
+#         fig.add_hline(y=0.25, line_dash="dash", line_color="red", 
+#                      annotation_text="Critical Threshold")
         
-        fig.update_layout(
-            title="Model Drift Scores",
-            xaxis_title="Model",
-            yaxis_title="Drift Score",
-            height=300
-        )
+#         fig.update_layout(
+#             title="Model Drift Scores",
+#             xaxis_title="Model",
+#             yaxis_title="Drift Score",
+#             height=300
+#         )
         
-        st.plotly_chart(fig, use_container_width=True)
+#         st.plotly_chart(fig, use_container_width=True)
         
-        # Performance degradation alerts
-        st.subheader("Performance Alerts")
+#         # Performance degradation alerts
+#         st.subheader("Performance Alerts")
         
-        performance_alerts = [
-            {'Alert': 'Model drift detected in LSTM model', 'Severity': 'Medium', 'Time': '1 hour ago'},
-            {'Alert': 'API response time increasing', 'Severity': 'Low', 'Time': '15 minutes ago'},
-            {'Alert': 'Database connection pool 80% utilized', 'Severity': 'Medium', 'Time': '30 minutes ago'},
-        ]
+#         performance_alerts = [
+#             {'Alert': 'Model drift detected in LSTM model', 'Severity': 'Medium', 'Time': '1 hour ago'},
+#             {'Alert': 'API response time increasing', 'Severity': 'Low', 'Time': '15 minutes ago'},
+#             {'Alert': 'Database connection pool 80% utilized', 'Severity': 'Medium', 'Time': '30 minutes ago'},
+#         ]
         
-        for alert in performance_alerts:
-            severity = alert['Severity']
-            if severity == 'High':
-                st.error(f"🔴 **{alert['Alert']}** - {alert['Time']}")
-            elif severity == 'Medium':
-                st.warning(f"🟡 **{alert['Alert']}** - {alert['Time']}")
-            else:
-                st.info(f"🔵 **{alert['Alert']}** - {alert['Time']}")
+#         for alert in performance_alerts:
+#             severity = alert['Severity']
+#             if severity == 'High':
+#                 st.error(f"🔴 **{alert['Alert']}** - {alert['Time']}")
+#             elif severity == 'Medium':
+#                 st.warning(f"🟡 **{alert['Alert']}** - {alert['Time']}")
+#             else:
+#                 st.info(f"🔵 **{alert['Alert']}** - {alert['Time']}")
         
-        # System recommendations
-        st.subheader("System Recommendations")
+#         # System recommendations
+#         st.subheader("System Recommendations")
         
-        recommendations = [
-            "Consider retraining LSTM model due to drift",
-            "Optimize API endpoints for better response time",
-            "Schedule database maintenance during low-usage period",
-            "Update model ensemble weights based on recent performance"
-        ]
+#         recommendations = [
+#             "Consider retraining LSTM model due to drift",
+#             "Optimize API endpoints for better response time",
+#             "Schedule database maintenance during low-usage period",
+#             "Update model ensemble weights based on recent performance"
+#         ]
         
-        for i, rec in enumerate(recommendations, 1):
-            st.markdown(f"{i}. {rec}")
+#         for i, rec in enumerate(recommendations, 1):
+#             st.markdown(f"{i}. {rec}")
 
 if __name__ == "__main__":
     st.set_page_config(page_title="System Performance", page_icon="⚙️", layout="wide")

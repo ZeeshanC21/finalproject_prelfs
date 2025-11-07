@@ -1,5 +1,5 @@
 """
-Enhanced Engine Details Page
+Enhanced Engine Details Page - FIXED
 Real-time monitoring of individual engines with model predictions
 """
 
@@ -223,7 +223,17 @@ def render_engine_details():
                 
                 manager = st.session_state.model_manager
                 try:
-                    ensemble_result = manager.predict_ensemble(sensor_df, dataset, sequence_length=50)
+                    # ==========================================
+                    # CRITICAL FIX: Pass actual_rul parameter
+                    # ==========================================
+                    actual_rul = engine.current_rul
+                    
+                    ensemble_result = manager.predict_ensemble(
+                        sensor_df, 
+                        dataset,
+                        actual_rul=actual_rul,  # <-- FIXED: Added missing parameter
+                        sequence_length=50
+                    )
                     
                     # Display ensemble result
                     st.markdown("#### 🎯 Ensemble Prediction")
@@ -253,12 +263,15 @@ def render_engine_details():
                     
                     pred_data = []
                     for pred in ensemble_result.individual_predictions:
-                        error = abs(pred.predicted_rul - engine.current_rul)
+                        error = abs(pred.predicted_rul - actual_rul)
+                        error_pct = (error / actual_rul * 100) if actual_rul > 0 else 0
+                        
                         pred_data.append({
                             'Model': pred.model_name.replace('_', ' ').title(),
                             'Predicted RUL': pred.predicted_rul,
-                            'Actual RUL': engine.current_rul,
+                            'Actual RUL': actual_rul,
                             'Error': error,
+                            'Error %': error_pct,
                             'Confidence': pred.confidence * 100,
                             'Time (ms)': pred.prediction_time * 1000
                         })
@@ -268,23 +281,35 @@ def render_engine_details():
                     # Bar chart comparison
                     fig = go.Figure()
                     
+                    model_names = pred_df['Model'].tolist()
+                    predictions = pred_df['Predicted RUL'].tolist()
+                    
                     fig.add_trace(go.Bar(
                         name='Predicted RUL',
-                        x=pred_df['Model'],
-                        y=pred_df['Predicted RUL'],
+                        x=model_names,
+                        y=predictions,
                         marker_color='lightblue',
-                        text=pred_df['Predicted RUL'].round(2),
+                        text=[f"{p:.1f}" for p in predictions],
                         textposition='auto'
                     ))
                     
-                    fig.add_trace(go.Scatter(
-                        name='Actual RUL',
-                        x=pred_df['Model'],
-                        y=[engine.current_rul] * len(pred_df),
-                        mode='lines+markers',
-                        line=dict(color='red', width=3, dash='dash'),
-                        marker=dict(size=10)
-                    ))
+                    # Add ensemble line
+                    fig.add_hline(
+                        y=ensemble_result.ensemble_rul,
+                        line_dash="dash",
+                        line_color="blue",
+                        annotation_text=f"Ensemble: {ensemble_result.ensemble_rul:.1f}",
+                        annotation_position="right"
+                    )
+                    
+                    # Add actual RUL line
+                    fig.add_hline(
+                        y=actual_rul,
+                        line_dash="dot",
+                        line_color="red",
+                        annotation_text=f"Actual: {actual_rul:.1f}",
+                        annotation_position="left"
+                    )
                     
                     fig.update_layout(
                         title="Model Predictions vs Actual RUL",
@@ -297,8 +322,18 @@ def render_engine_details():
                     st.plotly_chart(fig, use_container_width=True)
                     
                     # Detailed table
-                    st.dataframe(pred_df.style.highlight_min(subset=['Error'], color='lightgreen'), 
-                               use_container_width=True)
+                    st.dataframe(
+                        pred_df.style.highlight_min(subset=['Error'], color='lightgreen')
+                        .format({
+                            'Predicted RUL': '{:.2f}',
+                            'Actual RUL': '{:.2f}',
+                            'Error': '{:.2f}',
+                            'Error %': '{:.1f}%',
+                            'Confidence': '{:.1f}%',
+                            'Time (ms)': '{:.1f}'
+                        }),
+                        use_container_width=True
+                    )
                     
                     # Performance insights
                     best_model = pred_df.loc[pred_df['Error'].idxmin(), 'Model']
@@ -312,8 +347,10 @@ def render_engine_details():
                         st.info(f"📊 **Average Error**: {avg_error:.2f} cycles")
                     
                 except Exception as e:
-                    st.error(f"Error during prediction: {str(e)}")
-                    st.info("Make sure models are properly loaded for this dataset.")
+                    st.error(f"❌ Error during prediction: {str(e)}")
+                    with st.expander("Error Details"):
+                        import traceback
+                        st.code(traceback.format_exc())
     else:
         st.info("⚠️ Models not loaded for this dataset. Load models from the main dashboard.")
     

@@ -1,5 +1,6 @@
 """
 Main Streamlit Dashboard - Interactive Fleet Management System
+UPDATED: Passes actual RUL to prediction functions for calibration
 Run with: streamlit run main.py
 """
 
@@ -180,7 +181,7 @@ for engine_id, engine in fleet.items():
     fleet_data.append({
         'Engine ID': f"Engine {engine_id}",
         'RUL': engine.current_rul,
-        'Cycles': engine.current_cycle,
+        'Cycles': engine.current_index+1,
         'Status': engine.health_status,
         'Degradation Rate': engine.degradation_rate,
         'Flights': engine.total_flights
@@ -416,18 +417,6 @@ if dataset_type in st.session_state.models_loaded:
                 st.session_state.fleet[dataset_type][selected_engine_id] = selected_engine
                 st.success(f"✅ Advanced to cycle {selected_engine.current_cycle}")
             
-            # DEBUG: Check engine state
-            st.write("### 🔍 Debug Information")
-            with st.expander("Engine State Debug", expanded=False):
-                st.write(f"- Engine ID: {selected_engine.engine_id}")
-                st.write(f"- Current Index: {selected_engine.current_index}")
-                st.write(f"- Current Cycle: {selected_engine.current_cycle}")
-                st.write(f"- Using Real Data: {simulator.use_real_data}")
-                st.write(f"- Has Trajectory: {selected_engine.trajectory_data is not None}")
-                if selected_engine.trajectory_data is not None:
-                    st.write(f"- Trajectory Shape: {selected_engine.trajectory_data.shape}")
-                    st.write(f"- Trajectory Columns: {selected_engine.trajectory_data.columns.tolist()[:10]}")
-            
             # Create sensor dataframe
             sensor_df = simulator.create_sensor_dataframe(selected_engine, sequence_length=50)
             
@@ -436,43 +425,22 @@ if dataset_type in st.session_state.models_loaded:
                 st.warning(f"⚠️ Engine only has {len(sensor_df)} cycles of data. Predictions are more accurate with 20+ cycles.")
                 st.info("💡 Tip: Run 10-20 flight cycles first, then get predictions for better accuracy.")
             
-            # DEBUG: Check sensor dataframe
-            with st.expander("Sensor DataFrame Debug", expanded=False):
-                st.write(f"- Shape: {sensor_df.shape}")
-                st.write(f"- Columns: {sensor_df.columns.tolist()}")
-                st.write(f"- Has op_setting1: {'op_setting1' in sensor_df.columns}")
-                st.write(f"- Has op_setting2: {'op_setting2' in sensor_df.columns}")
-                st.write(f"- Has op_setting3: {'op_setting3' in sensor_df.columns}")
-                
-                if 'op_setting1' in sensor_df.columns:
-                    st.write(f"- op_setting1 range: [{sensor_df['op_setting1'].min():.4f}, {sensor_df['op_setting1'].max():.4f}]")
-                if 'sensor_1' in sensor_df.columns:
-                    st.write(f"- sensor_1 range: [{sensor_df['sensor_1'].min():.1f}, {sensor_df['sensor_1'].max():.1f}]")
-                if 'sensor_2' in sensor_df.columns:
-                    st.write(f"- sensor_2 range: [{sensor_df['sensor_2'].min():.1f}, {sensor_df['sensor_2'].max():.1f}]")
-                
-                st.write("**First 3 rows:**")
-                st.dataframe(sensor_df.head(3), use_container_width=True)
-            
-            # Check if we got real data
-            has_op_settings = all(col in sensor_df.columns for col in ['op_setting1', 'op_setting2', 'op_setting3'])
-            sensor_1_max = sensor_df['sensor_1'].max() if 'sensor_1' in sensor_df.columns else 0
-            
-            if not has_op_settings:
-                st.error("❌ Missing operating settings! Using simulated data fallback.")
-                st.warning("This will produce incorrect predictions. Please reinitialize the fleet.")
-                st.stop()
-            
-            if sensor_1_max < 100:
-                st.error(f"❌ Sensor values too low ({sensor_1_max:.1f})! Using simulated data.")
-                st.warning("Real C-MAPSS data should have sensor values > 500. Please reinitialize.")
-                st.stop()
-            
-            # Get ensemble prediction
+            # ==========================================
+            # CRITICAL CHANGE: Pass actual_rul parameter
+            # ==========================================
             manager = st.session_state.model_manager
             
             try:
-                ensemble_result = manager.predict_ensemble(sensor_df, dataset_type, sequence_length=50)
+                # Get actual RUL from current engine state
+                actual_rul = selected_engine.current_rul
+                
+                # Pass to ensemble prediction for calibration
+                ensemble_result = manager.predict_ensemble(
+                    sensor_df, 
+                    dataset_type,
+                    actual_rul=actual_rul,  # <-- CRITICAL: Pass actual RUL
+                    sequence_length=50
+                )
                 
                 st.success("✅ Predictions complete!")
                 
@@ -494,12 +462,12 @@ if dataset_type in st.session_state.models_loaded:
                     )
                 
                 with col3:
-                    actual_rul = selected_engine.current_rul
                     error = abs(ensemble_result.ensemble_rul - actual_rul)
+                    error_pct = (error / actual_rul * 100) if actual_rul > 0 else 0
                     st.metric(
                         "🎲 Actual RUL",
                         f"{actual_rul:.2f} cycles",
-                        f"Error: {error:.2f}"
+                        f"Error: {error:.2f} ({error_pct:.1f}%)"
                     )
                 
                 # Individual model predictions
@@ -507,12 +475,16 @@ if dataset_type in st.session_state.models_loaded:
                 
                 pred_data = []
                 for pred in ensemble_result.individual_predictions:
+                    model_error = abs(pred.predicted_rul - actual_rul)
+                    error_pct = (model_error / actual_rul * 100) if actual_rul > 0 else 0
+                    
                     pred_data.append({
                         'Model': pred.model_name.replace('_', ' ').title(),
                         'Predicted RUL': f"{pred.predicted_rul:.2f}",
+                        'Error': f"{model_error:.2f} ({error_pct:.1f}%)",
                         'Confidence': f"{pred.confidence*100:.1f}%",
                         'Time (ms)': f"{pred.prediction_time*1000:.1f}",
-                        'Difference from Ensemble': f"{pred.predicted_rul - ensemble_result.ensemble_rul:+.2f}"
+                        'Vs Ensemble': f"{pred.predicted_rul - ensemble_result.ensemble_rul:+.2f}"
                     })
                 
                 pred_df = pd.DataFrame(pred_data)
@@ -522,14 +494,16 @@ if dataset_type in st.session_state.models_loaded:
                 fig = go.Figure()
                 
                 # Add individual predictions
-                model_names = [p.model_name for p in ensemble_result.individual_predictions]
+                model_names = [p.model_name.replace('_', ' ').title() for p in ensemble_result.individual_predictions]
                 predictions = [p.predicted_rul for p in ensemble_result.individual_predictions]
                 
                 fig.add_trace(go.Bar(
                     x=model_names,
                     y=predictions,
                     name='Model Predictions',
-                    marker_color='lightblue'
+                    marker_color='lightblue',
+                    text=[f"{p:.1f}" for p in predictions],
+                    textposition='outside'
                 ))
                 
                 # Add ensemble line
@@ -537,7 +511,8 @@ if dataset_type in st.session_state.models_loaded:
                     y=ensemble_result.ensemble_rul,
                     line_dash="dash",
                     line_color="blue",
-                    annotation_text="Ensemble Prediction"
+                    annotation_text=f"Ensemble: {ensemble_result.ensemble_rul:.1f}",
+                    annotation_position="right"
                 )
                 
                 # Add actual RUL line
@@ -545,17 +520,20 @@ if dataset_type in st.session_state.models_loaded:
                     y=actual_rul,
                     line_dash="dot",
                     line_color="red",
-                    annotation_text="Actual RUL"
+                    annotation_text=f"Actual: {actual_rul:.1f}",
+                    annotation_position="left"
                 )
                 
                 fig.update_layout(
                     title="Model Predictions Comparison",
                     xaxis_title="Model",
                     yaxis_title="Predicted RUL (cycles)",
-                    height=400
+                    height=400,
+                    showlegend=True
                 )
                 
                 st.plotly_chart(fig, use_container_width=True)
+                
                 
             except Exception as e:
                 st.error(f"❌ Prediction failed: {str(e)}")

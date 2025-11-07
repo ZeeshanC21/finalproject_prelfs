@@ -9,6 +9,7 @@ Algorithm 1: Multi-Model RUL Prediction System
 
 import numpy as np
 import pandas as pd
+import json
 from typing import Dict, List, Any, Optional
 import logging
 from datetime import datetime, timedelta
@@ -16,6 +17,8 @@ from datetime import datetime, timedelta
 from config.settings import config
 from core.data_manager import DataManager
 from core.model_manager import ModelManager
+
+
 
 class MultiModelRULPredictor:
     """
@@ -52,8 +55,8 @@ class MultiModelRULPredictor:
             # Determine dataset type based on engine characteristics
             dataset_type = self._classify_engine_dataset(engine_data)
             
-            # Load all available models for the dataset
-            available_models = self.model_manager.get_available_models().get(dataset_type, [])
+            # Load all available models for the dataset - FIXED: Added dataset parameter
+            available_models = self.model_manager.get_available_models(dataset_type)
             
             if not available_models:
                 self.logger.warning(f"No models available for dataset {dataset_type}")
@@ -450,3 +453,12 @@ class MultiModelRULPredictor:
         """Clear prediction cache"""
         self.prediction_cache.clear()
         self.logger.info("Prediction cache cleared")
+
+_global_predictor = MultiModelRULPredictor()
+
+def predict_rul_ensemble(engine_data, engine_id):
+    """
+    Wrapper around MultiModelRULPredictor.predict_rul_ensemble
+    for easy import by other algorithms or dashboard pages.
+    """
+    return _global_predictor.predict_rul_ensemble(engine_data, engine_id)

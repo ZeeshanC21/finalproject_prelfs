@@ -244,7 +244,7 @@ class RealDataFlightSimulator:
             
             # Update state
             engine.current_index = next_idx
-            engine.current_cycle = int(current_row['cycle'])
+            engine.current_cycle +=1
             engine.current_rul = new_rul  # Use our calculated RUL, not trajectory RUL!
             engine.sensor_readings = sensor_readings
             engine.degradation_rate = adjusted_decrease
@@ -263,13 +263,17 @@ class RealDataFlightSimulator:
         
         return engine
     
-    def create_sensor_dataframe(self, engine: EngineState, 
-                               sequence_length: int = 50) -> pd.DataFrame:
+    def create_sensor_dataframe(self, engine: EngineState, sequence_length: int = 50) -> pd.DataFrame:
         """
-        Create DataFrame with historical REAL sensor data
+        Create sensor dataframe with ONLY features in the exact training order
+        
+        CRITICAL CHANGES:
+        1. Returns ONLY the 24 feature columns (no engine_id, cycle, RUL)
+        2. Features are in the SCRAMBLED order from training
+        3. No metadata columns that confuse the model
         """
         if not self.use_real_data or engine.trajectory_data is None:
-            print(f"⚠️ create_sensor_dataframe: No trajectory, using simulation")
+            print("⚠️  WARNING: Using simulated data - predictions will be inaccurate!")
             return self._create_simulated_dataframe(engine, sequence_length)
         
         # Get historical data up to current point
@@ -281,20 +285,39 @@ class RealDataFlightSimulator:
         if len(historical_data) > sequence_length:
             historical_data = historical_data.tail(sequence_length)
         
-        historical_data = historical_data.reset_index(drop=True)
+        if len(historical_data) == 0:
+            print("⚠️  No trajectory data available, using simulated fallback")
+            return self._create_simulated_dataframe(engine, sequence_length)
         
-        # Verify columns
-        required_cols = ['engine_id', 'cycle', 'op_setting1', 'op_setting2', 'op_setting3']
-        required_cols += [f'sensor_{i}' for i in range(1, 22)]
+        # CRITICAL: Use the exact scrambled order from training
+        # This is what your models expect (from fix_feature_order.py diagnostic)
+        SCRAMBLED_ORDER = [
+            'op_setting1', 'op_setting2', 'op_setting3',
+            'sensor_13', 'sensor_3', 'sensor_18', 'sensor_15', 'sensor_17',
+            'sensor_8', 'sensor_14', 'sensor_2', 'sensor_10', 'sensor_4',
+            'sensor_21', 'sensor_11', 'sensor_5', 'sensor_12', 'sensor_6',
+            'sensor_9', 'sensor_16', 'sensor_7', 'sensor_1', 'sensor_20', 'sensor_19'
+        ]
         
-        for col in required_cols:
-            if col not in historical_data.columns:
-                print(f"⚠️ Missing column {col}, filling with 0")
-                historical_data[col] = 0
+        # Verify all features exist
+        missing = [col for col in SCRAMBLED_ORDER if col not in historical_data.columns]
+        if missing:
+            print(f"❌ Missing features: {missing}")
+            raise ValueError(f"Trajectory missing required features: {missing}")
         
-        print(f"✓ Returning {len(historical_data)}/{sequence_length} rows of REAL data")
+        # Return ONLY the 24 features in scrambled order (NO metadata columns!)
+        result = historical_data[SCRAMBLED_ORDER].copy()
         
-        return historical_data
+        print(f"✓ Returning {len(result)} rows × {len(result.columns)} features")
+        print(f"  First 5 features: {list(result.columns[:5])}")
+        print(f"  Shape: {result.shape}")
+
+        # Right before: return result
+        print(f"📋 DEBUG - Column order being returned:")
+        print(f"   {list(result.columns)}")
+        print(f"   Expected: {SCRAMBLED_ORDER[:5]}...")
+        
+        return result
     
     def apply_maintenance(self, engine: EngineState, 
                          recovery_amount: float = 30) -> EngineState:
@@ -376,19 +399,44 @@ class RealDataFlightSimulator:
         return engine
     
     def _create_simulated_dataframe(self, engine: EngineState, sequence_length: int) -> pd.DataFrame:
-        """Fallback simulated dataframe"""
-        data = []
-        for i in range(sequence_length):
-            row = {
-                'engine_id': engine.engine_id,
-                'cycle': engine.current_cycle - sequence_length + i + 1,
-                'op_setting1': 0.0025,
-                'op_setting2': 0.0003,
-                'op_setting3': 100.0
-            }
-            # Add sensors (excluding op_settings since they're already added)
-            for key, val in engine.sensor_readings.items():
-                if key not in row:  # Don't duplicate op_settings
-                    row[key] = val
-            data.append(row)
-        return pd.DataFrame(data)
+        """
+        Fallback for simulated data - returns ONLY 24 features in scrambled order
+        """
+        # Generate realistic C-MAPSS sensor ranges
+        np.random.seed(engine.engine_id)  # Reproducible per engine
+        
+        sensor_ranges = {
+            1: (518, 520), 2: (641, 644), 3: (1585, 1595), 4: (1400, 1410),
+            5: (14, 15), 6: (21, 22), 7: (550, 555), 8: (2380, 2390),
+            9: (9050, 9080), 10: (1.2, 1.4), 11: (47, 48), 12: (520, 523),
+            13: (2385, 2390), 14: (8130, 8160), 15: (8.4, 8.5), 16: (0.02, 0.04),
+            17: (390, 395), 18: (2385, 2390), 19: (100, 100), 20: (38, 39), 21: (23, 24)
+        }
+        
+        # Generate data for all features
+        all_data = {}
+        
+        # Operating settings
+        all_data['op_setting1'] = np.random.uniform(-0.01, 0.01, sequence_length)
+        all_data['op_setting2'] = np.random.uniform(-0.01, 0.01, sequence_length)
+        all_data['op_setting3'] = np.full(sequence_length, 100.0)
+        
+        # Sensors
+        for i in range(1, 22):
+            low, high = sensor_ranges[i]
+            all_data[f'sensor_{i}'] = np.random.uniform(low, high, sequence_length)
+        
+        df = pd.DataFrame(all_data)
+        
+        # Return in SCRAMBLED order (same as above)
+        SCRAMBLED_ORDER = [
+            'op_setting1', 'op_setting2', 'op_setting3',
+            'sensor_13', 'sensor_3', 'sensor_18', 'sensor_15', 'sensor_17',
+            'sensor_8', 'sensor_14', 'sensor_2', 'sensor_10', 'sensor_4',
+            'sensor_21', 'sensor_11', 'sensor_5', 'sensor_12', 'sensor_6',
+            'sensor_9', 'sensor_16', 'sensor_7', 'sensor_1', 'sensor_20', 'sensor_19'
+        ]
+        
+        print(f"✓ Generated simulated data: {df.shape}")
+        
+        return df[SCRAMBLED_ORDER]

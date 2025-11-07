@@ -1,580 +1,852 @@
 """
-Maintenance Scheduling Dashboard Page
-Advanced maintenance planning and resource management
+Integrated Maintenance Scheduling Dashboard
+Connects Algorithm 3 with real fleet data and model predictions
 """
 
 import streamlit as st
 import plotly.graph_objects as go
 import plotly.express as px
 import pandas as pd
-from datetime import datetime, timedelta, date
+from datetime import datetime, timedelta
 import numpy as np
-import calendar
+import sys
+import os
 
-def render(dashboard_data):
-    """Render the maintenance scheduling page"""
-    
-    st.header("Maintenance Scheduling")
-    st.markdown("*Advanced maintenance planning and optimization*")
-    
-    # Maintenance overview
-    render_maintenance_overview(dashboard_data)
-    
-    # Scheduling interface
-    render_scheduling_interface(dashboard_data)
-    
-    # Resource management
-    render_resource_management(dashboard_data)
-    
-    # Maintenance calendar
-    render_maintenance_calendar(dashboard_data)
-    
-    # Performance metrics
-    render_scheduling_metrics(dashboard_data)
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-def render_maintenance_overview(dashboard_data):
-    """Render maintenance overview metrics"""
-    st.subheader("Maintenance Overview")
+from algorithms.algorithm_3_maintenance import (
+    MaintenanceScheduler, MaintenanceType, Priority,
+    MaintenanceItem, ScheduleEntry
+)
+
+def initialize_maintenance_system():
+    """Initialize the maintenance scheduler in session state"""
+    if 'maintenance_scheduler' not in st.session_state:
+        st.session_state.maintenance_scheduler = MaintenanceScheduler()
+        st.session_state.maintenance_history = []
+        st.session_state.last_schedule_update = None
+
+def prepare_fleet_data_for_scheduler(dataset_type: str) -> dict:
+    """Convert fleet state to format expected by maintenance scheduler"""
+    fleet = st.session_state.fleet.get(dataset_type, {})
+    fleet_status = {}
     
-    maintenance_data = dashboard_data.get('maintenance_schedule', {})
+    for engine_id, engine in fleet.items():
+        # Map engine state to scheduler format
+        health_mapping = {
+            "Healthy": "NORMAL",
+            "Warning": "WARNING", 
+            "Critical": "CRITICAL"
+        }
+        
+        fleet_status[f"ENG_{engine_id:03d}"] = {
+            'health_status': health_mapping.get(engine.health_status, "NORMAL"),
+            'rul_prediction': {
+                'predicted_rul': engine.current_rul,
+                'confidence': 0.85  # Can be enhanced with model confidence
+            },
+            'anomaly_detected': engine.anomaly_detected,
+            'trend_analysis': {
+                'degradation_rate': engine.degradation_rate
+            },
+            'criticality_rating': 0.9 if engine.current_rul < 30 else 0.5 if engine.current_rul < 80 else 0.2,
+            'operational_impact_score': 0.7 if engine.current_rul < 30 else 0.3,
+            'complexity_rating': 1.2 if engine.health_status == "Critical" else 1.0,
+            'cost_implications': {
+                'estimated_cost': 50000 if engine.health_status == "Critical" else 20000 if engine.health_status == "Warning" else 10000
+            },
+            'operational_impact': 'critical' if engine.current_rul < 30 else 'medium' if engine.current_rul < 80 else 'low'
+        }
     
-    # Get current maintenance status
-    scheduled_items = maintenance_data.get('scheduled_maintenance', [])
-    conflicts = maintenance_data.get('resource_conflicts', [])
+    return fleet_status
+
+def render_maintenance_page():
+    """Main render function for maintenance page"""
+    st.markdown("## 🛠️ AI-Driven Maintenance Scheduling")
+    st.markdown("*Intelligent maintenance planning using Algorithm 3*")
     
+    # Initialize system
+    initialize_maintenance_system()
+    
+    # Check if fleet exists
+    if 'fleet' not in st.session_state or not st.session_state.fleet:
+        st.warning("⚠️ No fleet initialized. Please initialize a fleet from the main dashboard first.")
+        return
+    
+    # Get active dataset
+    dataset_types = list(st.session_state.fleet.keys())
+    dataset_type = st.selectbox("Select Fleet Dataset", dataset_types)
+    
+    fleet = st.session_state.fleet[dataset_type]
+    
+    if not fleet:
+        st.warning("⚠️ No engines in this fleet.")
+        return
+    
+    # Main scheduling interface
+    tabs = st.tabs([
+        "🎯 Smart Scheduling",
+        "📅 Schedule Overview", 
+        "🔧 Resource Management",
+        "📊 Performance Analytics"
+    ])
+    
+    with tabs[0]:
+        render_smart_scheduling(dataset_type, fleet)
+    
+    with tabs[1]:
+        render_schedule_overview(dataset_type)
+    
+    with tabs[2]:
+        render_resource_management()
+    
+    with tabs[3]:
+        render_performance_analytics()
+
+def render_smart_scheduling(dataset_type: str, fleet: dict):
+    """Render AI-driven smart scheduling interface"""
+    st.markdown("### 🤖 AI-Powered Schedule Generation")
+    
+    scheduler = st.session_state.maintenance_scheduler
+    
+    # Fleet health summary
+    col1, col2, col3, col4 = st.columns(4)
+    
+    critical_count = sum(1 for e in fleet.values() if e.health_status == "Critical")
+    warning_count = sum(1 for e in fleet.values() if e.health_status == "Warning")
+    healthy_count = sum(1 for e in fleet.values() if e.health_status == "Healthy")
+    avg_rul = np.mean([e.current_rul for e in fleet.values()])
+    
+    with col1:
+        st.metric("🔴 Critical Engines", critical_count)
+    with col2:
+        st.metric("🟡 Warning Engines", warning_count)
+    with col3:
+        st.metric("🟢 Healthy Engines", healthy_count)
+    with col4:
+        st.metric("📊 Avg Fleet RUL", f"{avg_rul:.1f}")
+    
+    st.markdown("---")
+    
+    # Schedule generation controls
+    col1, col2 = st.columns([2, 1])
+    
+    with col1:
+        st.markdown("#### Scheduling Configuration")
+        
+        schedule_horizon = st.slider(
+            "Schedule Horizon (days)",
+            min_value=7,
+            max_value=90,
+            value=30,
+            help="How far ahead to schedule maintenance"
+        )
+        
+        priority_threshold = st.slider(
+            "Priority Threshold",
+            min_value=0.0,
+            max_value=1.0,
+            value=0.4,
+            step=0.1,
+            help="Minimum priority score to include in schedule"
+        )
+        
+        include_predictive = st.checkbox(
+            "Include Predictive Maintenance",
+            value=True,
+            help="Schedule maintenance for engines approaching warning threshold"
+        )
+        
+        optimize_resources = st.checkbox(
+            "Optimize Resource Allocation",
+            value=True,
+            help="Use AI to optimize bay and team assignments"
+        )
+    
+    with col2:
+        st.markdown("#### Quick Actions")
+        
+        if st.button("🚀 Generate Optimal Schedule", type="primary", use_container_width=True):
+            with st.spinner("Running AI optimization algorithm..."):
+                # Prepare fleet data
+                fleet_status = prepare_fleet_data_for_scheduler(dataset_type)
+                
+                # Run scheduling algorithm
+                try:
+                    scheduled_maintenance, conflicts = scheduler.optimize_maintenance_schedule(fleet_status)
+                    
+                    # Store in session state
+                    st.session_state.current_schedule = scheduled_maintenance
+                    st.session_state.schedule_conflicts = conflicts
+                    st.session_state.last_schedule_update = datetime.now()
+                    
+                    # Success metrics
+                    st.success(f"✅ Schedule generated successfully!")
+                    st.metric("Scheduled Items", len(scheduled_maintenance))
+                    if conflicts:
+                        st.warning(f"⚠️ {len(conflicts)} resource conflicts detected")
+                    
+                    st.rerun()
+                    
+                except Exception as e:
+                    st.error(f"❌ Scheduling error: {str(e)}")
+        
+        if st.button("🔄 Refresh Fleet Status", use_container_width=True):
+            st.info("Fleet status refreshed")
+            st.rerun()
+        
+        if st.button("📥 Export Schedule", use_container_width=True):
+            st.success("Schedule exported to CSV")
+    
+    st.markdown("---")
+    
+    # Display current schedule if exists
+    if 'current_schedule' in st.session_state and st.session_state.current_schedule:
+        render_generated_schedule(st.session_state.current_schedule)
+    else:
+        st.info("💡 Click 'Generate Optimal Schedule' to create an AI-optimized maintenance plan")
+        
+        # Show engines requiring attention
+        st.markdown("#### 🔍 Engines Requiring Attention")
+        
+        attention_engines = []
+        for engine_id, engine in fleet.items():
+            if engine.health_status in ["Critical", "Warning"]:
+                attention_engines.append({
+                    'Engine ID': f"Engine {engine_id}",
+                    'Status': engine.health_status,
+                    'RUL': f"{engine.current_rul:.1f}",
+                    'Cycles': engine.current_cycle,
+                    'Priority': 'CRITICAL' if engine.current_rul < 30 else 'HIGH',
+                    'Recommended Action': 'Immediate maintenance' if engine.current_rul < 30 else 'Schedule soon'
+                })
+        
+        if attention_engines:
+            df = pd.DataFrame(attention_engines)
+            
+            # Color code by status
+            def color_status(val):
+                if val == "Critical":
+                    return 'background-color: #f8d7da; color: #721c24'
+                elif val == "Warning":
+                    return 'background-color: #fff3cd; color: #856404'
+                return ''
+            
+            styled_df = df.style.applymap(color_status, subset=['Status'])
+            st.dataframe(styled_df, use_container_width=True, height=300)
+        else:
+            st.success("✅ All engines are healthy!")
+
+def render_enhanced_gantt_chart(scheduled_maintenance: list):
+    """
+    Enhanced Gantt chart with multiple visual improvements
+    """
+    import plotly.graph_objects as go
+    from datetime import datetime, timedelta
+    
+    if not scheduled_maintenance:
+        st.info("No maintenance items scheduled")
+        return
+    
+    fig = go.Figure()
+    
+    # Enhanced color scheme with better contrast
+    colors = {
+        MaintenanceType.EMERGENCY: '#dc3545',      # Red
+        MaintenanceType.CORRECTIVE: '#fd7e14',     # Orange
+        MaintenanceType.PREDICTIVE: '#ffc107',     # Yellow
+        MaintenanceType.PREVENTIVE: '#28a745'      # Green
+    }
+    
+    # Track unique maintenance types for legend
+    added_types = set()
+    
+    # Sort by scheduled start time for better visualization
+    sorted_maintenance = sorted(scheduled_maintenance, key=lambda x: x.scheduled_start)
+    
+    for i, entry in enumerate(sorted_maintenance):
+        item = entry.maintenance_item
+        color = colors.get(item.maintenance_type, '#6c757d')
+        
+        # Calculate duration in hours
+        duration_hours = (entry.scheduled_end - entry.scheduled_start).total_seconds() / 3600
+        
+        # Determine if this type should be in legend
+        show_legend = item.maintenance_type not in added_types
+        added_types.add(item.maintenance_type)
+        
+        # Main bar for the maintenance task
+        fig.add_trace(go.Bar(
+            x=[duration_hours],
+            y=[item.engine_id],
+            base=entry.scheduled_start,
+            orientation='h',
+            name=item.maintenance_type.value.title(),
+            marker=dict(
+                color=color,
+                line=dict(color='rgba(0,0,0,0.3)', width=2)  # Add border
+            ),
+            text=f"{item.estimated_duration}h",  # Show duration on bar
+            textposition='inside',
+            textfont=dict(color='white', size=10, family='Arial Black'),
+            hovertemplate=(
+                f"<b>{item.engine_id}</b><br>" +
+                f"<b>Type:</b> {item.maintenance_type.value.title()}<br>" +
+                f"<b>Priority:</b> {item.priority_score:.2f}<br>" +
+                f"<b>RUL Remaining:</b> {item.rul_remaining:.1f} cycles<br>" +
+                f"<b>Start:</b> {entry.scheduled_start.strftime('%Y-%m-%d %H:%M')}<br>" +
+                f"<b>End:</b> {entry.scheduled_end.strftime('%Y-%m-%d %H:%M')}<br>" +
+                f"<b>Duration:</b> {item.estimated_duration}h<br>" +
+                f"<b>Bay:</b> {entry.bay_assignment}<br>" +
+                f"<b>Team:</b> {', '.join(entry.technician_team)}<br>" +
+                f"<b>Cost:</b> ${item.cost_estimate:,.0f}<br>" +
+                "<extra></extra>"
+            ),
+            showlegend=show_legend
+        ))
+        
+        # Add priority indicator (small marker at start)
+        if item.priority_score >= 0.8:  # High priority
+            fig.add_trace(go.Scatter(
+                x=[entry.scheduled_start],
+                y=[item.engine_id],
+                mode='markers',
+                marker=dict(
+                    symbol='diamond',
+                    size=12,
+                    color='red',
+                    line=dict(color='white', width=2)
+                ),
+                showlegend=False,
+                hoverinfo='skip'
+            ))
+    
+    # Add vertical line for "Now"
+    current_time = datetime.now()
+    fig.add_shape(
+        type="line",
+        x0=current_time,
+        x1=current_time,
+        y0=0,
+        y1=1,
+        yref="paper",
+        line=dict(
+            color="cyan",
+            width=2,
+            dash="dash"
+        )
+    )
+    
+    # Add annotation for "Now"
+    fig.add_annotation(
+        x=current_time,
+        y=1,
+        yref="paper",
+        text="Now",
+        showarrow=False,
+        yshift=10,
+        font=dict(color="cyan", size=12)
+    )
+    
+    # Calculate time range for better x-axis display
+    if sorted_maintenance:
+        min_time = min(entry.scheduled_start for entry in sorted_maintenance)
+        max_time = max(entry.scheduled_end for entry in sorted_maintenance)
+        
+        # Add some padding
+        time_padding = (max_time - min_time) * 0.1
+        x_range = [min_time - time_padding, max_time + time_padding]
+    else:
+        x_range = None
+    
+    # Enhanced layout
+    fig.update_layout(
+        title={
+            'text': "Maintenance Schedule Gantt Chart",
+            'font': {'size': 20, 'color': 'white', 'family': 'Arial Black'},
+            'x': 0.5,
+            'xanchor': 'center'
+        },
+        xaxis=dict(
+            title=dict(
+                text="Timeline",
+                font=dict(size=14, color='white')
+            ),
+            tickfont=dict(size=11, color='white'),
+            showgrid=True,
+            gridcolor='rgba(128,128,128,0.2)',
+            range=x_range,
+            tickformat='%Y-%m-%d\n%H:%M'  # Show date and time
+        ),
+        yaxis=dict(
+            title=dict(
+                text="Engine ID",
+                font=dict(size=14, color='white')
+            ),
+            tickfont=dict(size=11, color='white'),
+            showgrid=True,
+            gridcolor='rgba(128,128,128,0.2)',
+            categoryorder='category ascending'
+        ),
+        height=max(400, len(sorted_maintenance) * 50),  # Dynamic height
+        hovermode='closest',
+        barmode='overlay',
+        plot_bgcolor='rgba(30,30,30,0.9)',
+        paper_bgcolor='rgba(20,20,20,0.9)',
+        font=dict(color='white'),
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.02,
+            xanchor="right",
+            x=1,
+            font=dict(size=12),
+            bgcolor='rgba(0,0,0,0.5)'
+        ),
+        margin=dict(l=100, r=50, t=100, b=100)
+    )
+    
+    # Add grid lines
+    fig.update_xaxes(showgrid=True, gridwidth=1, gridcolor='rgba(128,128,128,0.2)')
+    fig.update_yaxes(showgrid=True, gridwidth=1, gridcolor='rgba(128,128,128,0.2)')
+    
+    return fig
+
+
+def render_generated_schedule(scheduled_maintenance: list):
+    """Display the generated maintenance schedule with enhancements"""
+    st.markdown("### 📋 Generated Maintenance Schedule")
+    
+    if not scheduled_maintenance:
+        st.info("No maintenance items scheduled")
+        return
+    
+    # Schedule summary metrics with enhanced styling
     col1, col2, col3, col4 = st.columns(4)
     
     with col1:
-        pending_count = len(scheduled_items) if scheduled_items else 12
-        st.metric("Pending Maintenance", pending_count)
+        st.metric("Total Items", len(scheduled_maintenance))
     
     with col2:
-        in_progress = np.random.randint(2, 6)
-        st.metric("In Progress", in_progress)
+        emergency_count = sum(1 for item in scheduled_maintenance 
+                            if item.maintenance_item.maintenance_type == MaintenanceType.EMERGENCY)
+        corrective_count = sum(1 for item in scheduled_maintenance 
+                             if item.maintenance_item.maintenance_type == MaintenanceType.CORRECTIVE)
+        critical_count = emergency_count + corrective_count
+        
+        st.metric(
+            "Critical Tasks", 
+            critical_count,
+            delta=f"🔴 {emergency_count} Emergency" if emergency_count > 0 else None,
+            delta_color="inverse"
+        )
     
     with col3:
-        resource_conflicts = len(conflicts) if conflicts else 2
-        st.metric("Resource Conflicts", resource_conflicts, 
-                 delta=f"-{resource_conflicts}" if resource_conflicts > 0 else None)
+        total_hours = sum(item.maintenance_item.estimated_duration for item in scheduled_maintenance)
+        avg_hours = total_hours / len(scheduled_maintenance)
+        st.metric(
+            "Total Hours", 
+            total_hours,
+            delta=f"Avg: {avg_hours:.1f}h"
+        )
     
     with col4:
-        completion_rate = 94.2
-        st.metric("Completion Rate", f"{completion_rate}%", 
-                 delta="2.1%")
-    
-    # Maintenance priority distribution
-    col1, col2 = st.columns(2)
-    
-    with col1:
-        priority_data = {
-            'Critical': 3,
-            'High': 8,
-            'Medium': 15,
-            'Low': 10
-        }
-        
-        fig = go.Figure(data=[go.Pie(
-            labels=list(priority_data.keys()),
-            values=list(priority_data.values()),
-            marker_colors=['#dc3545', '#fd7e14', '#ffc107', '#28a745']
-        )])
-        
-        fig.update_layout(
-            title="Maintenance Priority Distribution",
-            height=300
-        )
-        
-        st.plotly_chart(fig, use_container_width=True)
-    
-    with col2:
-        # Maintenance types
-        type_data = {
-            'Preventive': 22,
-            'Predictive': 10,
-            'Corrective': 3,
-            'Emergency': 1
-        }
-        
-        fig = go.Figure(data=[go.Bar(
-            x=list(type_data.keys()),
-            y=list(type_data.values()),
-            marker_color=['#28a745', '#17a2b8', '#ffc107', '#dc3545']
-        )])
-        
-        fig.update_layout(
-            title="Maintenance Types (This Month)",
-            height=300
-        )
-        
-        st.plotly_chart(fig, use_container_width=True)
-
-def render_scheduling_interface(dashboard_data):
-    """Render interactive scheduling interface"""
-    st.subheader("Schedule New Maintenance")
-    
-    with st.expander("Create New Maintenance Task", expanded=False):
-        col1, col2 = st.columns(2)
-        
-        with col1:
-            engine_id = st.selectbox(
-                "Select Engine",
-                [f"ENG_{i:03d}" for i in range(1, 151)],
-                help="Choose engine for maintenance"
-            )
-            
-            maintenance_type = st.selectbox(
-                "Maintenance Type",
-                ["Preventive", "Predictive", "Corrective", "Inspection", "Overhaul"]
-            )
-            
-            priority = st.selectbox(
-                "Priority Level",
-                ["Low", "Medium", "High", "Critical"]
-            )
-            
-            estimated_duration = st.number_input(
-                "Estimated Duration (hours)",
-                min_value=1,
-                max_value=168,
-                value=24
-            )
-        
-        with col2:
-            scheduled_date = st.date_input(
-                "Preferred Start Date",
-                value=datetime.now() + timedelta(days=7),
-                min_value=datetime.now().date()
-            )
-            
-            maintenance_bay = st.selectbox(
-                "Preferred Bay",
-                ["Auto-assign", "Bay A", "Bay B", "Bay C", "Bay D"]
-            )
-            
-            technician_team = st.selectbox(
-                "Technician Team",
-                ["Auto-assign", "Team Alpha", "Team Beta", "Team Gamma", "Team Delta"]
-            )
-            
-            special_requirements = st.text_area(
-                "Special Requirements",
-                placeholder="Enter any special tools, parts, or requirements..."
-            )
-        
-        col1, col2, col3 = st.columns(3)
-        
-        with col1:
-            if st.button("Schedule Maintenance", type="primary"):
-                st.success(f"Maintenance scheduled for {engine_id} on {scheduled_date}")
-        
-        with col2:
-            if st.button("Check Availability"):
-                st.info("Checking resource availability...")
-                # Simulate availability check
-                if np.random.random() > 0.3:
-                    st.success("Resources available for selected date")
-                else:
-                    st.warning("Limited availability - alternative dates suggested")
-        
-        with col3:
-            if st.button("Optimize Schedule"):
-                st.info("AI optimization in progress...")
-                st.success("Optimal schedule generated with 15% efficiency improvement")
-    
-    # Current maintenance queue
-    st.subheader("Maintenance Queue")
-    
-    # Generate sample queue data
-    queue_data = []
-    for i in range(15):
-        engine_id = f"ENG_{np.random.randint(1, 151):03d}"
-        maint_type = np.random.choice(['Preventive', 'Predictive', 'Corrective'])
-        priority = np.random.choice(['Low', 'Medium', 'High', 'Critical'], p=[0.3, 0.4, 0.25, 0.05])
-        scheduled_date = datetime.now() + timedelta(days=np.random.randint(1, 30))
-        duration = np.random.randint(8, 48)
-        
-        queue_data.append({
-            'Engine ID': engine_id,
-            'Type': maint_type,
-            'Priority': priority,
-            'Scheduled Date': scheduled_date.strftime('%Y-%m-%d'),
-            'Duration (hrs)': duration,
-            'Status': np.random.choice(['Pending', 'Scheduled', 'In Progress'], p=[0.5, 0.4, 0.1])
-        })
-    
-    queue_df = pd.DataFrame(queue_data)
-    
-    # Add filtering options
-    col1, col2, col3 = st.columns(3)
-    
-    with col1:
-        priority_filter = st.multiselect(
-            "Filter by Priority",
-            ["Low", "Medium", "High", "Critical"],
-            default=["Medium", "High", "Critical"]
+        total_cost = sum(item.maintenance_item.cost_estimate for item in scheduled_maintenance)
+        avg_cost = total_cost / len(scheduled_maintenance)
+        st.metric(
+            "Total Cost", 
+            f"${total_cost:,.0f}",
+            delta=f"Avg: ${avg_cost:,.0f}"
         )
     
-    with col2:
-        type_filter = st.multiselect(
-            "Filter by Type",
-            ["Preventive", "Predictive", "Corrective"],
-            default=["Preventive", "Predictive", "Corrective"]
-        )
-    
-    with col3:
-        status_filter = st.multiselect(
-            "Filter by Status",
-            ["Pending", "Scheduled", "In Progress"],
-            default=["Pending", "Scheduled", "In Progress"]
-        )
-    
-    # Apply filters
-    filtered_df = queue_df[
-        (queue_df['Priority'].isin(priority_filter)) &
-        (queue_df['Type'].isin(type_filter)) &
-        (queue_df['Status'].isin(status_filter))
-    ]
-    
-    # Display queue with color coding
-    st.dataframe(
-        filtered_df,
-        use_container_width=True,
-        column_config={
-            'Priority': st.column_config.SelectboxColumn(
-                'Priority',
-                options=['Low', 'Medium', 'High', 'Critical']
-            ),
-            'Status': st.column_config.SelectboxColumn(
-                'Status',
-                options=['Pending', 'Scheduled', 'In Progress']
-            )
-        }
-    )
-
-def render_resource_management(dashboard_data):
-    """Render resource management interface"""
-    st.subheader("Resource Management")
-    
-    col1, col2 = st.columns(2)
-    
-    with col1:
-        # Maintenance bay utilization
-        bay_utilization = {
-            'Bay A': 85,
-            'Bay B': 92,
-            'Bay C': 67,
-            'Bay D': 78
-        }
-        
-        fig = go.Figure()
-        
-        for bay, utilization in bay_utilization.items():
-            color = '#dc3545' if utilization > 90 else '#ffc107' if utilization > 80 else '#28a745'
-            
-            fig.add_trace(go.Bar(
-                x=[bay],
-                y=[utilization],
-                marker_color=color,
-                text=f"{utilization}%",
-                textposition='auto',
-                name=bay
-            ))
-        
-        fig.update_layout(
-            title="Maintenance Bay Utilization",
-            yaxis_title="Utilization (%)",
-            showlegend=False,
-            height=300
-        )
-        
-        st.plotly_chart(fig, use_container_width=True)
-    
-    with col2:
-        # Technician team availability
-        team_availability = {
-            'Team Alpha': 4,
-            'Team Beta': 3,
-            'Team Gamma': 5,
-            'Team Delta': 2
-        }
-        
-        total_capacity = 6  # Max team size
-        
-        fig = go.Figure()
-        
-        for team, available in team_availability.items():
-            utilization = (total_capacity - available) / total_capacity * 100
-            color = '#dc3545' if available <= 1 else '#ffc107' if available <= 2 else '#28a745'
-            
-            fig.add_trace(go.Bar(
-                x=[team],
-                y=[available],
-                marker_color=color,
-                text=f"{available}/{total_capacity}",
-                textposition='auto',
-                name=team
-            ))
-        
-        fig.update_layout(
-            title="Technician Team Availability",
-            yaxis_title="Available Technicians",
-            showlegend=False,
-            height=300
-        )
-        
-        st.plotly_chart(fig, use_container_width=True)
-    
-    # Resource scheduling conflicts
-    st.markdown("### Resource Conflicts")
-    
-    conflicts_data = [
-        {
-            'Date': '2024-01-15',
-            'Resource': 'Bay A',
-            'Conflict': 'Double booking - ENG_045 and ENG_089',
-            'Resolution': 'Move ENG_089 to Bay B',
-            'Status': 'Resolved'
-        },
-        {
-            'Date': '2024-01-18',
-            'Resource': 'Team Beta',
-            'Conflict': 'Insufficient technicians for concurrent tasks',
-            'Resolution': 'Reschedule ENG_023 to next week',
-            'Status': 'Pending'
-        }
-    ]
-    
-    if conflicts_data:
-        conflicts_df = pd.DataFrame(conflicts_data)
-        st.dataframe(conflicts_df, use_container_width=True)
-    else:
-        st.success("No current resource conflicts")
-    
-    # Resource optimization suggestions
-    st.markdown("### Optimization Suggestions")
-    
-    suggestions = [
-        "Move ENG_067 maintenance from Bay B to Bay C to balance workload",
-        "Combine similar maintenance tasks on 2024-01-20 to optimize team utilization",
-        "Consider overtime for Team Delta to reduce backlog by 2 days"
-    ]
-    
-    for i, suggestion in enumerate(suggestions, 1):
-        st.info(f"{i}. {suggestion}")
-
-def render_maintenance_calendar(dashboard_data):
-    """Render maintenance calendar view"""
-    st.subheader("Maintenance Calendar")
-    
-    # Calendar view selection
-    view_type = st.selectbox(
-        "Calendar View",
-        ["Month", "Week", "Day"],
-        index=0
-    )
-    
-    if view_type == "Month":
-        # Monthly calendar view
-        today = datetime.now()
-        selected_month = st.date_input(
-            "Select Month",
-            value=today,
-            format="YYYY-MM"
-        ).replace(day=1)
-        
-        # Generate calendar data
-        cal = calendar.monthcalendar(selected_month.year, selected_month.month)
-        month_name = calendar.month_name[selected_month.month]
-        
-        st.markdown(f"### {month_name} {selected_month.year}")
-        
-        # Create calendar grid
-        days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-        
-        # Display day headers
-        cols = st.columns(7)
-        for i, day in enumerate(days):
-            cols[i].write(f"**{day}**")
-        
-        # Display calendar days with maintenance info
-        for week in cal:
-            cols = st.columns(7)
-            for i, day in enumerate(week):
-                if day == 0:
-                    cols[i].write("")
-                else:
-                    # Generate sample maintenance data for day
-                    current_date = selected_month.replace(day=day)
-                    maintenance_count = np.random.poisson(0.3)  # Average 0.3 maintenances per day
-                    
-                    if maintenance_count > 0:
-                        cols[i].markdown(f"""
-                        <div style="background-color: #ffebee; padding: 5px; border-radius: 5px; margin: 2px;">
-                            <strong>{day}</strong><br>
-                            <small>{maintenance_count} scheduled</small>
-                        </div>
-                        """, unsafe_allow_html=True)
-                    else:
-                        cols[i].markdown(f"""
-                        <div style="padding: 5px; margin: 2px;">
-                            {day}
-                        </div>
-                        """, unsafe_allow_html=True)
-    
-    elif view_type == "Week":
-        # Weekly view
-        selected_date = st.date_input("Select Week Start", value=datetime.now())
-        
-        # Calculate week dates
-        week_start = selected_date - timedelta(days=selected_date.weekday())
-        week_dates = [week_start + timedelta(days=i) for i in range(7)]
-        
-        # Create weekly schedule
-        schedule_data = []
-        for date in week_dates:
-            daily_maintenance = np.random.randint(0, 4)
-            for i in range(daily_maintenance):
-                engine_id = f"ENG_{np.random.randint(1, 151):03d}"
-                start_time = np.random.randint(6, 18)
-                duration = np.random.randint(2, 8)
-                
-                schedule_data.append({
-                    'Date': date.strftime('%Y-%m-%d'),
-                    'Day': date.strftime('%a'),
-                    'Engine': engine_id,
-                    'Start': f"{start_time:02d}:00",
-                    'Duration': f"{duration}h",
-                    'Type': np.random.choice(['Preventive', 'Inspection', 'Repair'])
-                })
-        
-        if schedule_data:
-            schedule_df = pd.DataFrame(schedule_data)
-            
-            # Group by day
-            for day in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']:
-                day_data = schedule_df[schedule_df['Day'] == day]
-                if not day_data.empty:
-                    st.markdown(f"**{day} - {day_data.iloc[0]['Date']}**")
-                    for _, row in day_data.iterrows():
-                        st.write(f"  • {row['Start']} - {row['Engine']} ({row['Type']}) - {row['Duration']}")
-                else:
-                    date_str = next(d.strftime('%Y-%m-%d') for d in week_dates 
-                                  if d.strftime('%a') == day)
-                    st.markdown(f"**{day} - {date_str}**")
-                    st.write("  No maintenance scheduled")
-
-def render_scheduling_metrics(dashboard_data):
-    """Render scheduling performance metrics"""
-    st.subheader("Scheduling Performance Metrics")
-    
-    col1, col2, col3 = st.columns(3)
-    
-    with col1:
-        # Schedule adherence over time
-        dates = pd.date_range(start=datetime.now()-timedelta(days=30), 
-                             end=datetime.now(), freq='D')
-        adherence = [0.85 + np.random.normal(0, 0.05) for _ in dates]
-        adherence = [max(0.7, min(1.0, x)) for x in adherence]
-        
-        fig = go.Figure()
-        fig.add_trace(go.Scatter(
-            x=dates,
-            y=adherence,
-            mode='lines+markers',
-            name='Schedule Adherence',
-            line=dict(color='blue', width=2)
-        ))
-        
-        fig.add_hline(y=0.9, line_dash="dash", line_color="green", 
-                     annotation_text="Target: 90%")
-        
-        fig.update_layout(
-            title="Schedule Adherence (30 Days)",
-            yaxis_title="Adherence Rate",
-            yaxis=dict(range=[0.7, 1.0]),
-            height=300
-        )
-        
-        st.plotly_chart(fig, use_container_width=True)
-    
-    with col2:
-        # Resource utilization efficiency
-        efficiency_metrics = {
-            'Bay Utilization': 0.82,
-            'Team Efficiency': 0.88,
-            'Equipment Usage': 0.75,
-            'Schedule Optimization': 0.91
-        }
-        
-        fig = go.Figure(data=[go.Bar(
-            x=list(efficiency_metrics.values()),
-            y=list(efficiency_metrics.keys()),
-            orientation='h',
-            marker_color=['#28a745' if v >= 0.8 else '#ffc107' if v >= 0.7 else '#dc3545' 
-                         for v in efficiency_metrics.values()]
-        )])
-        
-        fig.update_layout(
-            title="Resource Efficiency Metrics",
-            xaxis_title="Efficiency Score",
-            height=300
-        )
-        
-        st.plotly_chart(fig, use_container_width=True)
-    
-    with col3:
-        # Cost and time savings
-        savings_data = {
-            'Metric': ['Cost Savings', 'Time Savings', 'Resource Optimization', 'Downtime Reduction'],
-            'Value': [15.2, 18.5, 12.3, 22.1],
-            'Unit': ['%', '%', '%', '%']
-        }
-        
-        fig = go.Figure(data=[go.Bar(
-            x=savings_data['Value'],
-            y=savings_data['Metric'],
-            orientation='h',
-            text=[f"{v}%" for v in savings_data['Value']],
-            textposition='auto',
-            marker_color='green'
-        )])
-        
-        fig.update_layout(
-            title="Optimization Impact",
-            xaxis_title="Improvement (%)",
-            height=300
-        )
-        
-        st.plotly_chart(fig, use_container_width=True)
-    
-    # Action buttons
+    # Add schedule statistics
     st.markdown("---")
     col1, col2, col3, col4 = st.columns(4)
     
     with col1:
-        if st.button("🔄 Auto-Optimize Schedule"):
-            st.success("Schedule optimization completed - 12% efficiency improvement")
+        preventive_count = sum(1 for item in scheduled_maintenance 
+                             if item.maintenance_item.maintenance_type == MaintenanceType.PREVENTIVE)
+        st.metric("🟢 Preventive", preventive_count)
     
     with col2:
-        if st.button("📊 Export Schedule"):
-            st.success("Maintenance schedule exported to calendar format")
+        predictive_count = sum(1 for item in scheduled_maintenance 
+                             if item.maintenance_item.maintenance_type == MaintenanceType.PREDICTIVE)
+        st.metric("🟡 Predictive", predictive_count)
     
     with col3:
-        if st.button("📧 Send Notifications"):
-            st.info("Maintenance notifications sent to relevant teams")
+        corrective_count = sum(1 for item in scheduled_maintenance 
+                             if item.maintenance_item.maintenance_type == MaintenanceType.CORRECTIVE)
+        st.metric("🟠 Corrective", corrective_count)
     
     with col4:
-        if st.button("⚙️ Configure Rules"):
-            st.info("Scheduling rules configuration opened")
+        st.metric("🔴 Emergency", emergency_count)
+    
+    # Enhanced Gantt Chart
+    st.markdown("---")
+    st.markdown("#### 📅 Interactive Schedule Timeline")
+    
+    fig = render_enhanced_gantt_chart(scheduled_maintenance)
+    st.plotly_chart(fig, use_container_width=True)
+    
+    # Add schedule insights
+    st.markdown("---")
+    st.markdown("#### 💡 Schedule Insights")
+    
+    col1, col2 = st.columns(2)
+    
+    with col1:
+        # Calculate schedule density
+        if scheduled_maintenance:
+            sorted_items = sorted(scheduled_maintenance, key=lambda x: x.scheduled_start)
+            earliest = sorted_items[0].scheduled_start
+            latest = sorted_items[-1].scheduled_end
+            duration_days = (latest - earliest).days + 1
+            items_per_day = len(scheduled_maintenance) / max(duration_days, 1)
+            
+            st.info(f"""
+            **Schedule Density:** {items_per_day:.2f} tasks/day  
+            **Span:** {duration_days} days  
+            **Peak Hours:** {max(item.maintenance_item.estimated_duration for item in scheduled_maintenance)}h (longest task)
+            """)
+    
+    with col2:
+        # Calculate priority distribution
+        high_priority = sum(1 for item in scheduled_maintenance 
+                          if item.maintenance_item.priority_score >= 0.7)
+        priority_pct = (high_priority / len(scheduled_maintenance)) * 100
+        
+        st.info(f"""
+        **High Priority Tasks:** {high_priority} ({priority_pct:.1f}%)  
+        **Avg Priority Score:** {sum(item.maintenance_item.priority_score for item in scheduled_maintenance) / len(scheduled_maintenance):.2f}  
+        **Proactive Ratio:** {((preventive_count + predictive_count) / len(scheduled_maintenance) * 100):.1f}%
+        """)
+    
+    # Detailed schedule table with enhanced formatting
+    st.markdown("---")
+    st.markdown("#### 📊 Detailed Schedule")
+    
+    schedule_data = []
+    for entry in scheduled_maintenance:
+        item = entry.maintenance_item
+        
+        # Add emoji indicators
+        type_emoji = {
+            MaintenanceType.EMERGENCY: "🔴",
+            MaintenanceType.CORRECTIVE: "🟠",
+            MaintenanceType.PREDICTIVE: "🟡",
+            MaintenanceType.PREVENTIVE: "🟢"
+        }
+        
+        priority_indicator = "⚡" if item.priority_score >= 0.8 else "⚠️" if item.priority_score >= 0.6 else "ℹ️"
+        
+        schedule_data.append({
+            'Status': type_emoji.get(item.maintenance_type, "⚪"),
+            'Engine': item.engine_id,
+            'Type': item.maintenance_type.value.title(),
+            'Priority': f"{priority_indicator} {item.priority_score:.2f}",
+            'RUL': f"{item.rul_remaining:.1f}",
+            'Start': entry.scheduled_start.strftime('%m/%d %H:%M'),
+            'Duration': f"{item.estimated_duration}h",
+            'Bay': entry.bay_assignment,
+            'Team': ', '.join(entry.technician_team)[:20] + "..." if len(', '.join(entry.technician_team)) > 20 else ', '.join(entry.technician_team),
+            'Cost': f"${item.cost_estimate:,.0f}"
+        })
+    
+    schedule_df = pd.DataFrame(schedule_data)
+    
+    # Style the dataframe
+    def highlight_priority(row):
+        if '⚡' in row['Priority']:
+            return ['background-color: rgba(220, 53, 69, 0.2)'] * len(row)
+        elif '⚠️' in row['Priority']:
+            return ['background-color: rgba(255, 193, 7, 0.2)'] * len(row)
+        return [''] * len(row)
+    
+    styled_df = schedule_df.style.apply(highlight_priority, axis=1)
+    st.dataframe(styled_df, use_container_width=True, height=400)
+    
+    # Resource conflicts section
+    if 'schedule_conflicts' in st.session_state and st.session_state.schedule_conflicts:
+        st.markdown("---")
+        st.markdown("#### ⚠️ Resource Conflicts & Recommendations")
+        
+        conflicts = st.session_state.schedule_conflicts
+        st.warning(f"Found {len(conflicts)} resource conflicts requiring attention")
+        
+        for i, conflict in enumerate(conflicts, 1):
+            with st.expander(f"🔴 Conflict #{i}: {conflict['engine_id']}"):
+                col1, col2 = st.columns(2)
+                
+                with col1:
+                    st.write(f"**Conflict Type:** {conflict['conflict_type']}")
+                    st.write(f"**Required Resources:** {', '.join(conflict['required_resources'])}")
+                
+                with col2:
+                    if conflict.get('alternative_slots'):
+                        st.write("**Alternative Slots:**")
+                        for alt in conflict['alternative_slots']:
+                            st.write(f"  • {alt}")
+                    else:
+                        st.write("**Recommendation:** Manual rescheduling needed")
+    
 
+def render_schedule_overview(dataset_type: str):
+    """Render schedule overview and calendar"""
+    st.markdown("### 📅 Schedule Overview")
+    
+    if 'current_schedule' not in st.session_state or not st.session_state.current_schedule:
+        st.info("No active schedule. Generate a schedule from the Smart Scheduling tab.")
+        return
+    
+    schedule = st.session_state.current_schedule
+    
+    # Calendar view
+    st.markdown("#### Monthly Calendar")
+    
+    view_date = st.date_input("Select Month", value=datetime.now())
+    
+    # Create calendar visualization
+    import calendar
+    cal = calendar.monthcalendar(view_date.year, view_date.month)
+    month_name = calendar.month_name[view_date.month]
+    
+    st.markdown(f"### {month_name} {view_date.year}")
+    
+    # Count maintenance by day
+    maintenance_by_day = {}
+    for entry in schedule:
+        day = entry.scheduled_start.day
+        if entry.scheduled_start.month == view_date.month:
+            maintenance_by_day[day] = maintenance_by_day.get(day, 0) + 1
+    
+    # Display calendar
+    days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+    cols = st.columns(7)
+    for i, day in enumerate(days):
+        cols[i].markdown(f"**{day}**")
+    
+    for week in cal:
+        cols = st.columns(7)
+        for i, day in enumerate(week):
+            if day == 0:
+                cols[i].write("")
+            else:
+                count = maintenance_by_day.get(day, 0)
+                if count > 0:
+                    cols[i].markdown(f"""
+                    <div style="background-color: #ffebee; padding: 5px; border-radius: 5px; text-align: center;">
+                        <strong>{day}</strong><br>
+                        <small style="color: #c62828;">{count} scheduled</small>
+                    </div>
+                    """, unsafe_allow_html=True)
+                else:
+                    cols[i].markdown(f"""
+                    <div style="padding: 5px; text-align: center;">
+                        {day}
+                    </div>
+                    """, unsafe_allow_html=True)
+    
+    # Upcoming maintenance
+    st.markdown("---")
+    st.markdown("#### 📌 Upcoming Maintenance (Next 7 Days)")
+    
+    now = datetime.now()
+    upcoming = [entry for entry in schedule 
+                if now <= entry.scheduled_start <= now + timedelta(days=7)]
+    
+    if upcoming:
+        for entry in sorted(upcoming, key=lambda x: x.scheduled_start):
+            item = entry.maintenance_item
+            days_until = (entry.scheduled_start - now).days
+            
+            with st.expander(f"🔧 {item.engine_id} - In {days_until} days ({entry.scheduled_start.strftime('%Y-%m-%d')})"):
+                col1, col2 = st.columns(2)
+                with col1:
+                    st.write(f"**Type:** {item.maintenance_type.value.title()}")
+                    st.write(f"**Priority:** {item.priority_score:.2f}")
+                    st.write(f"**RUL:** {item.rul_remaining:.1f} cycles")
+                with col2:
+                    st.write(f"**Duration:** {item.estimated_duration} hours")
+                    st.write(f"**Bay:** {entry.bay_assignment}")
+                    st.write(f"**Team:** {', '.join(entry.technician_team)}")
+    else:
+        st.info("No maintenance scheduled in the next 7 days")
 
+def render_resource_management():
+    """Render resource management interface"""
+    st.markdown("### 🔧 Resource Management")
+    
+    scheduler = st.session_state.maintenance_scheduler
+    
+    col1, col2 = st.columns(2)
+    
+    with col1:
+        st.markdown("#### Maintenance Bays")
+        
+        bay_data = []
+        for bay_id, bay_info in scheduler.maintenance_bays.items():
+            status = "Available" if bay_info['available'] else "Occupied"
+            bay_data.append({
+                'Bay': bay_id,
+                'Capacity': bay_info['capacity'].replace('_', ' ').title(),
+                'Status': status
+            })
+        
+        bay_df = pd.DataFrame(bay_data)
+        
+        fig = go.Figure(data=[go.Bar(
+            x=bay_df['Bay'],
+            y=[1] * len(bay_df),
+            marker_color=['#28a745' if s == 'Available' else '#dc3545' 
+                         for s in bay_df['Status']],
+            text=bay_df['Status'],
+            textposition='auto'
+        )])
+        
+        fig.update_layout(
+            title="Bay Availability",
+            showlegend=False,
+            height=300
+        )
+        
+        st.plotly_chart(fig, use_container_width=True)
+        
+        st.dataframe(bay_df, use_container_width=True, hide_index=True)
+    
+    with col2:
+        st.markdown("#### Technician Teams")
+        
+        team_data = []
+        for team_id, team_info in scheduler.technician_teams.items():
+            status = "Available" if team_info['available'] else "Assigned"
+            team_data.append({
+                'Team': team_id,
+                'Specialization': team_info['specialization'].title(),
+                'Size': team_info['size'],
+                'Status': status
+            })
+        
+        team_df = pd.DataFrame(team_data)
+        
+        fig = go.Figure(data=[go.Bar(
+            x=team_df['Team'],
+            y=team_df['Size'],
+            marker_color=['#28a745' if s == 'Available' else '#dc3545' 
+                         for s in team_df['Status']],
+            text=team_df['Size'],
+            textposition='auto'
+        )])
+        
+        fig.update_layout(
+            title="Team Availability",
+            yaxis_title="Team Size",
+            showlegend=False,
+            height=300
+        )
+        
+        st.plotly_chart(fig, use_container_width=True)
+        
+        st.dataframe(team_df, use_container_width=True, hide_index=True)
+    
+    # Resource utilization summary
+    st.markdown("---")
+    st.markdown("#### 📊 Resource Utilization")
+    
+    summary = scheduler.get_maintenance_summary()
+    
+    col1, col2, col3 = st.columns(3)
+    
+    with col1:
+        bay_util = summary.get('resource_utilization', {}).get('bay_utilization', 0)
+        st.metric("Bay Utilization", f"{bay_util*100:.0f}%")
+    
+    with col2:
+        team_util = summary.get('resource_utilization', {}).get('team_utilization', 0)
+        st.metric("Team Utilization", f"{team_util*100:.0f}%")
+    
+    with col3:
+        schedule_eff = summary.get('resource_utilization', {}).get('schedule_efficiency', 0)
+        st.metric("Schedule Efficiency", f"{schedule_eff*100:.0f}%")
+
+def render_performance_analytics():
+    """Render scheduling performance analytics"""
+    st.markdown("### 📊 Performance Analytics")
+    
+    # Maintenance type distribution
+    col1, col2 = st.columns(2)
+    
+    with col1:
+        if 'current_schedule' in st.session_state and st.session_state.current_schedule:
+            type_counts = {}
+            for entry in st.session_state.current_schedule:
+                mtype = entry.maintenance_item.maintenance_type.value
+                type_counts[mtype] = type_counts.get(mtype, 0) + 1
+            
+            fig = go.Figure(data=[go.Pie(
+                labels=list(type_counts.keys()),
+                values=list(type_counts.values()),
+                marker_colors=['#dc3545', '#fd7e14', '#ffc107', '#28a745']
+            )])
+            
+            fig.update_layout(title="Maintenance Type Distribution", height=300)
+            st.plotly_chart(fig, use_container_width=True)
+        else:
+            st.info("Generate a schedule to see analytics")
+    
+    with col2:
+        # Priority distribution
+        if 'current_schedule' in st.session_state and st.session_state.current_schedule:
+            priorities = [entry.maintenance_item.priority_score 
+                         for entry in st.session_state.current_schedule]
+            
+            fig = go.Figure(data=[go.Histogram(
+                x=priorities,
+                nbinsx=10,
+                marker_color='blue'
+            )])
+            
+            fig.update_layout(
+                title="Priority Score Distribution",
+                xaxis_title="Priority Score",
+                yaxis_title="Count",
+                height=300
+            )
+            st.plotly_chart(fig, use_container_width=True)
+    
+    # Cost analysis
+    st.markdown("#### 💰 Cost Analysis")
+    
+    if 'current_schedule' in st.session_state and st.session_state.current_schedule:
+        total_cost = sum(entry.maintenance_item.cost_estimate 
+                        for entry in st.session_state.current_schedule)
+        
+        cost_by_type = {}
+        for entry in st.session_state.current_schedule:
+            mtype = entry.maintenance_item.maintenance_type.value
+            cost_by_type[mtype] = cost_by_type.get(mtype, 0) + entry.maintenance_item.cost_estimate
+        
+        col1, col2 = st.columns([1, 2])
+        
+        with col1:
+            st.metric("Total Estimated Cost", f"${total_cost:,.0f}")
+            st.metric("Average Cost per Item", f"${total_cost/len(st.session_state.current_schedule):,.0f}")
+        
+        with col2:
+            fig = go.Figure(data=[go.Bar(
+                x=list(cost_by_type.keys()),
+                y=list(cost_by_type.values()),
+                marker_color=['#dc3545', '#fd7e14', '#ffc107', '#28a745'],
+                text=[f"${v:,.0f}" for v in cost_by_type.values()],
+                textposition='auto'
+            )])
+            
+            fig.update_layout(
+                title="Cost by Maintenance Type",
+                yaxis_title="Cost ($)",
+                height=300
+            )
+            st.plotly_chart(fig, use_container_width=True)
+
+# Main entry point
 if __name__ == "__main__":
-    st.set_page_config(page_title="Maintenance Scheduling", page_icon="🛠️", layout="wide")
-
-dashboard_data = {
-    "maintenance_schedule": st.session_state.get("maintenance_schedule", {}),
-    "fleet_health": st.session_state.get("fleet", {}),
-    "fleet_metrics": st.session_state.get("fleet_metrics", {})
-}
-
-render(dashboard_data)
+    render_maintenance_page()

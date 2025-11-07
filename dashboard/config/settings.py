@@ -519,6 +519,38 @@ class Config:
         """Get all model weights for a dataset"""
         perf = DATASET_INFO.get(dataset, {}).get('model_performance', {})
         return {model: metrics.get('weight', 0.25) for model, metrics in perf.items()}
+    
+    def get(self, key_path: str, default=None):
+        """
+        Retrieve configuration values using a dot path (e.g., 'ALERT_THRESHOLDS.critical_rul')
+        Works with both uppercase constants and nested dicts.
+        """
+        # Start with the global module scope
+        import sys
+        module = sys.modules[__name__]
+        
+        # Split key path, e.g., "ALERT_THRESHOLDS.critical_rul"
+        keys = key_path.split(".")
+        current = None
+
+        # Look for the top-level variable (uppercase or lowercase)
+        for attr in dir(module):
+            if attr.lower() == keys[0].lower():
+                current = getattr(module, attr)
+                break
+
+        if current is None:
+            return default
+
+        # Traverse nested dicts
+        for key in keys[1:]:
+            if isinstance(current, dict):
+                current = current.get(key, default)
+            else:
+                current = getattr(current, key, default)
+
+        return current
+
 
 # Global config instance
 config = Config()
