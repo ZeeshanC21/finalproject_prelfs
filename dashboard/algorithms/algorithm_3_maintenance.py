@@ -176,11 +176,22 @@ class MaintenanceScheduler:
         
         return min(30, max(1, confidence_adjustment))  # Between 1-30 days
 
+    def _reset_resources(self):
+        """Reset all resources to available for a fresh scheduling run."""
+        for bay in self.maintenance_bays.values():
+            bay['available'] = True
+        for team in self.technician_teams.values():
+            team['available'] = True
+        self.current_schedule = []
+
     def optimize_maintenance_schedule(self, fleet_status: Dict) -> Tuple[List[ScheduleEntry], List[Dict]]:
         """
         Algorithm 3.1: AI-Driven Maintenance Optimization
         Main scheduling optimization function
         """
+        # Reset resources so bays/teams are not permanently locked
+        self._reset_resources()
+
         maintenance_queue = []
         
         # Build maintenance queue

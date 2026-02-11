@@ -26,26 +26,25 @@ class SystemConfig:
     # Dataset types
     DATASET_TYPES = ['FD001', 'FD002', 'FD003', 'FD004']
     
-    # Model architectures
+    # Model architectures (must match actual trained models)
     MODEL_ARCHITECTURES = [
-        'lstm', 'cnn_lstm_attention', 'transformer', 
-        'resnet_lstm', 'advanced', 'ensemble', 'lightweight'
+        'lstm_autoencoder', 'gru_lstm_hybrid',
+        'multi_branch_cnn_lstm', 'resnet_lstm'
     ]
-    
-    # Health status categories
+
+    # Health status categories (matches config/settings.py HEALTH_THRESHOLDS)
     HEALTH_STATUS = {
-        'HEALTHY': {'min_rul': 50, 'color': 'green'},   
-        'WARNING': {'min_rul': 20, 'color': 'yellow'},
-        'CRITICAL': {'min_rul': 10, 'color': 'red'},
-        'ANOMALY': {'min_rul': 0, 'color': 'purple'}
+        'HEALTHY': {'min_rul': 80, 'color': 'green'},
+        'WARNING': {'min_rul': 30, 'color': 'yellow'},
+        'CRITICAL': {'min_rul': 0, 'color': 'red'},
     }
-    
-    # Alert thresholds
+
+    # Alert thresholds (matches config/settings.py ALERT_THRESHOLDS)
     ALERT_THRESHOLDS = {
-        'rul_critical': 15,
-        'rul_warning': 30,
-        'anomaly_score': 0.7,
-        'trend_degradation': 0.5
+        'rul_critical': 20,
+        'rul_warning': 50,
+        'anomaly_score': 0.8,
+        'trend_degradation': 2.0
     }
     
     # Dashboard refresh intervals (seconds)
@@ -196,15 +195,13 @@ def categorize_health_with_confidence(rul: float, confidence: float) -> str:
     confidence_factor = 0.8 + 0.2 * confidence  # Scale: 0.8 to 1.0
     
     adjusted_rul = rul * confidence_factor
-    
+
     if adjusted_rul >= SystemConfig.HEALTH_STATUS['HEALTHY']['min_rul']:
         return 'HEALTHY'
     elif adjusted_rul >= SystemConfig.HEALTH_STATUS['WARNING']['min_rul']:
         return 'WARNING'
-    elif adjusted_rul >= SystemConfig.HEALTH_STATUS['CRITICAL']['min_rul']:
-        return 'CRITICAL'
     else:
-        return 'ANOMALY'
+        return 'CRITICAL'
 
 def estimate_maintenance_window(rul: float) -> Dict[str, Any]:
     """
@@ -352,9 +349,9 @@ def format_rul_display(rul: float) -> str:
     """
     if rul < 0:
         return "Maintenance Required"
-    elif rul < 10:
+    elif rul < SystemConfig.HEALTH_STATUS['WARNING']['min_rul']:
         return f"{rul:.1f} cycles (Critical)"
-    elif rul < 30:
+    elif rul < SystemConfig.HEALTH_STATUS['HEALTHY']['min_rul']:
         return f"{rul:.1f} cycles (Warning)"
     else:
         return f"{rul:.1f} cycles (Healthy)"

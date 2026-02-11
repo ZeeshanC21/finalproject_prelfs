@@ -1,6 +1,6 @@
 """
-Enhanced Engine Details Page - Updated with Model Alias Support
-Real-time monitoring of individual engines with model predictions
+Engine Details Page - Individual Engine Deep-Dive Monitoring
+Real-time sensor readings, RUL predictions, and maintenance recommendations.
 """
 
 import streamlit as st
@@ -12,457 +12,201 @@ import sys
 import os
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from config.settings import get_display_name, DATASET_INFO, SENSOR_INFO
 
-# Import alias functions
-from config.settings import get_display_name, get_actual_model
+# Dark theme helper
+def dark_layout(title="", height=300):
+    return dict(
+        title=dict(text=title, font=dict(color='#00d4ff', family='Courier New', size=13)),
+        paper_bgcolor='#0f1923', plot_bgcolor='#0f1923',
+        font=dict(color='#7eb8da', family='Courier New'),
+        height=height,
+        xaxis=dict(gridcolor='#1a3a5c', zerolinecolor='#1a3a5c'),
+        yaxis=dict(gridcolor='#1a3a5c', zerolinecolor='#1a3a5c'),
+        margin=dict(l=40, r=20, t=50, b=40),
+    )
+
+def section(title):
+    st.markdown(f'<div style="color:#00d4ff; font-family:Courier New; font-size:1.1rem; letter-spacing:2px; text-transform:uppercase; border-bottom:1px solid #1a3a5c; padding-bottom:0.5rem; margin:1.5rem 0 1rem 0;">{title}</div>', unsafe_allow_html=True)
+
+def hud_metric(label, value, delta=None, delta_type="neutral"):
+    delta_html = f'<div style="font-size:0.75rem; font-family:Courier New; color:{"#00ff88" if delta_type=="positive" else "#ff4444" if delta_type=="negative" else "#ffa500"}">{delta}</div>' if delta else ""
+    return f'<div style="background:linear-gradient(180deg,#0f1923,#131f2e); border:1px solid #1a3a5c; border-radius:6px; padding:0.8rem; text-align:center;"><div style="color:#5a8fa8; font-size:0.65rem; text-transform:uppercase; letter-spacing:1.5px; font-family:Courier New;">{label}</div><div style="color:#e0f0ff; font-size:1.5rem; font-weight:bold; font-family:Courier New; margin:4px 0;">{value}</div>{delta_html}</div>'
+
 
 def render_engine_details():
-    """Render the enhanced engine details page"""
-    
-    st.markdown("## 🔧 Engine Detailed Monitoring")
-    
-    # Check if fleet is initialized
+    """Render engine details page."""
+
+    section("ENGINE DETAILED MONITORING")
+
     if 'fleet' not in st.session_state or not st.session_state.fleet:
-        st.warning("⚠️ No fleet initialized. Please go to the main dashboard.")
+        st.info("No fleet initialized. Initialize fleet from the main dashboard.")
         return
-    
-    # Get current dataset
+
     dataset_types = list(st.session_state.fleet.keys())
     if not dataset_types:
-        st.warning("⚠️ No active fleet found.")
+        st.info("No active fleet found.")
         return
-    
-    dataset = st.selectbox("Select Dataset", dataset_types)
+
+    dataset = st.selectbox("Dataset", dataset_types, key="ed_dataset")
     fleet = st.session_state.fleet[dataset]
-    
+
     if not fleet:
-        st.warning("⚠️ No engines in this fleet.")
+        st.info("No engines in this fleet.")
         return
-    
-    # Select engine
-    col1, col2 = st.columns([2, 3])
-    
+
+    # Engine selector
+    col1, col2 = st.columns([1, 3])
+
     with col1:
-        engine_id = st.selectbox(
-            "Select Engine",
-            list(fleet.keys()),
-            format_func=lambda x: f"Engine {x}"
-        )
-        
+        engine_id = st.selectbox("Engine", list(fleet.keys()), format_func=lambda x: f"ENG-{x:03d}", key="ed_engine")
         engine = fleet[engine_id]
-        
-        # Engine overview card
-        st.markdown("### Engine Overview")
-        
-        status_color = {
-            "Healthy": "🟢",
-            "Warning": "🟡",
-            "Critical": "🔴"
-        }
-        
-        st.markdown(f"""
-        <div style='background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 1.5rem; border-radius: 10px; color: white;'>
-            <h2 style='margin: 0;'>{status_color.get(engine.health_status, '⚪')} Engine {engine_id}</h2>
-            <p style='margin: 0.5rem 0 0 0; opacity: 0.9;'>{engine.health_status} Status</p>
-        </div>
-        """, unsafe_allow_html=True)
-        
-        st.markdown("---")
-        
-        # Key metrics
-        st.metric("Current RUL", f"{engine.current_rul:.2f} cycles", 
-                 f"-{engine.degradation_rate:.2f}/cycle")
-        st.metric("Flight Cycles", engine.current_cycle)
-        st.metric("Total Flights", engine.total_flights)
-        st.metric("Operating Condition", engine.operating_condition)
-        st.metric("Dataset Type", engine.dataset_type)
-        
-        # Degradation indicator
-        st.markdown("### Degradation Level")
-        degradation_pct = (1 - engine.current_rul / 130) * 100
-        st.progress(degradation_pct / 100)
-        st.caption(f"{degradation_pct:.1f}% degraded")
-        
-        # Anomaly status
+
+        # Engine card
+        status_colors = {"Healthy": "#00ff88", "Warning": "#ffa500", "Critical": "#ff4444"}
+        sc = status_colors.get(engine.health_status, "#7eb8da")
+        st.markdown(f'<div style="background:#0f1923; border:2px solid {sc}; border-radius:8px; padding:1.2rem; text-align:center;"><div style="color:{sc}; font-family:Courier New; font-size:1.3rem; font-weight:bold;">ENG-{engine_id:03d}</div><div style="color:{sc}; font-size:0.8rem; font-family:Courier New;">{engine.health_status.upper()}</div></div>', unsafe_allow_html=True)
+
+        st.markdown("")
+        st.markdown(hud_metric("RUL", f"{engine.current_rul:.1f}", "cycles", "positive" if engine.current_rul > 80 else "negative" if engine.current_rul < 30 else "neutral"), unsafe_allow_html=True)
+        st.markdown(hud_metric("CYCLE", str(engine.current_cycle), f"{engine.total_flights} flights"), unsafe_allow_html=True)
+        st.markdown(hud_metric("DEG RATE", f"{engine.degradation_rate:.2f}", "per cycle"), unsafe_allow_html=True)
+        st.markdown(hud_metric("CONDITION", str(engine.operating_condition), engine.dataset_type), unsafe_allow_html=True)
+
         if engine.anomaly_detected:
-            st.error("⚠️ **ANOMALY DETECTED**")
-        else:
-            st.success("✓ No anomalies detected")
-    
+            st.markdown('<div style="background:#ff444422; border:1px solid #ff4444; border-radius:4px; padding:0.5rem; text-align:center; color:#ff4444; font-family:Courier New; font-size:0.8rem; margin-top:0.5rem;">ANOMALY DETECTED</div>', unsafe_allow_html=True)
+
     with col2:
-        # RUL History Chart
-        st.markdown("### RUL History")
-        
-        if 'history' in st.session_state and st.session_state.history:
-            history_df = pd.DataFrame(st.session_state.history)
-            engine_history = history_df[history_df['engine_id'] == engine_id]
-            
-            if not engine_history.empty:
-                fig = go.Figure()
-                
-                fig.add_trace(go.Scatter(
-                    x=engine_history['cycle'],
-                    y=engine_history['rul'],
-                    mode='lines+markers',
-                    name='RUL',
-                    line=dict(color='#1f77b4', width=3),
-                    marker=dict(size=6)
-                ))
-                
-                # Add threshold lines
-                fig.add_hline(y=80, line_dash="dash", line_color="orange", 
-                            annotation_text="Warning Threshold")
-                fig.add_hline(y=30, line_dash="dash", line_color="red",
-                            annotation_text="Critical Threshold")
-                
-                fig.update_layout(
-                    title="RUL Degradation Over Time",
-                    xaxis_title="Flight Cycle",
-                    yaxis_title="RUL (cycles)",
-                    height=300,
-                    hovermode='x unified'
-                )
-                
-                st.plotly_chart(fig, use_container_width=True)
-            else:
-                st.info("No historical data available yet. Run some flight cycles to see trends.")
-        else:
-            st.info("No historical data available yet.")
-    
-    # Sensor Readings Section
-    st.markdown("---")
-    st.markdown("### 📡 Real-Time Sensor Readings")
-    
+        # RUL gauge
+        fig_gauge = go.Figure(go.Indicator(
+            mode="gauge+number",
+            value=engine.current_rul,
+            number=dict(font=dict(color='#00d4ff', family='Courier New', size=36)),
+            gauge=dict(
+                axis=dict(range=[0, 130], tickcolor='#5a8fa8', tickfont=dict(color='#5a8fa8')),
+                bar=dict(color='#00d4ff'),
+                bgcolor='#0f1923', bordercolor='#1a3a5c',
+                steps=[
+                    dict(range=[0, 30], color='rgba(255,68,68,0.13)'),
+                    dict(range=[30, 80], color='rgba(255,165,0,0.13)'),
+                    dict(range=[80, 130], color='rgba(0,255,136,0.13)'),
+                ],
+                threshold=dict(line=dict(color='#ff4444', width=2), thickness=0.8, value=30),
+            )
+        ))
+        fig_gauge.update_layout(paper_bgcolor='#0f1923', font=dict(color='#7eb8da', family='Courier New'), height=220, margin=dict(l=30,r=30,t=20,b=10))
+        st.plotly_chart(fig_gauge, use_container_width=True)
+
+        # RUL projection
+        cycles_ahead = 50
+        future_rul = [max(0, engine.current_rul - i * engine.degradation_rate) for i in range(cycles_ahead)]
+        future_cycles = list(range(engine.current_cycle, engine.current_cycle + cycles_ahead))
+
+        fig_proj = go.Figure()
+        fig_proj.add_trace(go.Scatter(x=future_cycles, y=future_rul, mode='lines', fill='tozeroy',
+                                       line=dict(color='#00d4ff', width=2), fillcolor='rgba(0,212,255,0.1)', name='Projected RUL'))
+        fig_proj.add_hline(y=80, line_dash="dash", line_color="rgba(255,165,0,0.27)", annotation_text="WARNING", annotation_font_color="#ffa500")
+        fig_proj.add_hline(y=30, line_dash="dash", line_color="rgba(255,68,68,0.27)", annotation_text="CRITICAL", annotation_font_color="#ff4444")
+        fig_proj.update_layout(**dark_layout("RUL PROJECTION (NEXT 50 CYCLES)"))
+        st.plotly_chart(fig_proj, use_container_width=True)
+
+    # Sensor Readings
+    section("SENSOR READINGS")
     sensor_data = engine.sensor_readings
-    
-    # Create tabs for different sensor groups
-    tab1, tab2, tab3, tab4 = st.tabs([
-        "🌡️ Temperature", "📊 Pressure", "⚙️ Speed", "🔧 Other Sensors"
-    ])
-    
-    with tab1:
-        # Temperature sensors
-        temp_sensors = {k: v for k, v in sensor_data.items() if k in ['sensor_1', 'sensor_2', 'sensor_3', 'sensor_4']}
-        temp_names = {
-            'sensor_1': 'T2 - Fan Inlet Temp',
-            'sensor_2': 'T24 - LPC Outlet Temp',
-            'sensor_3': 'T30 - HPC Outlet Temp',
-            'sensor_4': 'T50 - LPT Outlet Temp'
-        }
-        
-        cols = st.columns(2)
-        for i, (sensor, value) in enumerate(temp_sensors.items()):
-            with cols[i % 2]:
-                st.metric(temp_names[sensor], f"{value:.2f} °R")
-    
-    with tab2:
-        # Pressure sensors
-        press_sensors = {k: v for k, v in sensor_data.items() if k in ['sensor_5', 'sensor_6', 'sensor_7', 'sensor_11']}
-        press_names = {
-            'sensor_5': 'P2 - Fan Inlet Pressure',
-            'sensor_6': 'P15 - Bypass-Duct Pressure',
-            'sensor_7': 'P30 - HPC Outlet Pressure',
-            'sensor_11': 'Ps30 - HPC Static Pressure'
-        }
-        
-        cols = st.columns(2)
-        for i, (sensor, value) in enumerate(press_sensors.items()):
-            with cols[i % 2]:
-                st.metric(press_names[sensor], f"{value:.2f} psia")
-    
-    with tab3:
-        # Speed sensors
-        speed_sensors = {k: v for k, v in sensor_data.items() if k in ['sensor_8', 'sensor_9', 'sensor_13', 'sensor_14']}
-        speed_names = {
-            'sensor_8': 'Nf - Physical Fan Speed',
-            'sensor_9': 'Nc - Physical Core Speed',
-            'sensor_13': 'NRf - Corrected Fan Speed',
-            'sensor_14': 'NRc - Corrected Core Speed'
-        }
-        
-        cols = st.columns(2)
-        for i, (sensor, value) in enumerate(speed_sensors.items()):
-            with cols[i % 2]:
-                st.metric(speed_names[sensor], f"{value:.2f} rpm")
-    
-    with tab4:
-        # Other sensors
-        other_sensors = {k: v for k, v in sensor_data.items() 
-                        if k in ['sensor_10', 'sensor_12', 'sensor_15', 'sensor_16', 'sensor_20', 'sensor_21']}
-        other_names = {
-            'sensor_10': 'epr - Engine Pressure Ratio',
-            'sensor_12': 'phi - Fuel Flow/Ps30 Ratio',
-            'sensor_15': 'BPR - Bypass Ratio',
-            'sensor_16': 'farB - Fuel-Air Ratio',
-            'sensor_20': 'W31 - HPT Coolant Bleed',
-            'sensor_21': 'W32 - LPT Coolant Bleed'
-        }
-        
-        cols = st.columns(2)
-        for i, (sensor, value) in enumerate(other_sensors.items()):
-            with cols[i % 2]:
-                st.metric(other_names.get(sensor, sensor), f"{value:.4f}")
-    
+
+    tab1, tab2, tab3, tab4 = st.tabs(["TEMPERATURE", "PRESSURE", "SPEED", "PERFORMANCE"])
+
+    sensor_groups = {
+        'temp': {'sensor_1': 'T2 - Fan Inlet', 'sensor_2': 'T24 - LPC Outlet', 'sensor_3': 'T30 - HPC Outlet', 'sensor_4': 'T50 - LPT Outlet'},
+        'press': {'sensor_5': 'P2 - Fan Inlet', 'sensor_6': 'P15 - Bypass Duct', 'sensor_7': 'P30 - HPC Outlet', 'sensor_11': 'Ps30 - HPC Static'},
+        'speed': {'sensor_8': 'Nf - Fan Speed', 'sensor_9': 'Nc - Core Speed', 'sensor_13': 'NRf - Corr Fan', 'sensor_14': 'NRc - Corr Core'},
+        'perf': {'sensor_10': 'EPR', 'sensor_12': 'phi - Fuel/Ps30', 'sensor_15': 'BPR', 'sensor_16': 'farB - Fuel-Air', 'sensor_20': 'W31 - HPT Bleed', 'sensor_21': 'W32 - LPT Bleed'},
+    }
+    units = {'temp': '°R', 'press': 'psia', 'speed': 'rpm', 'perf': ''}
+
+    for tab, (group, sensors) in zip([tab1, tab2, tab3, tab4], sensor_groups.items()):
+        with tab:
+            cols = st.columns(2)
+            for i, (skey, sname) in enumerate(sensors.items()):
+                val = sensor_data.get(skey, 0)
+                unit = units[group]
+                with cols[i % 2]:
+                    st.markdown(hud_metric(sname, f"{val:.2f}" if abs(val) > 1 else f"{val:.4f}", unit), unsafe_allow_html=True)
+
     # Operating Settings
-    st.markdown("### ⚙️ Operating Settings")
-    op_cols = st.columns(3)
-    
-    with op_cols[0]:
-        st.metric("Op Setting 1", f"{sensor_data.get('op_setting1', 0):.6f}")
-    with op_cols[1]:
-        st.metric("Op Setting 2", f"{sensor_data.get('op_setting2', 0):.6f}")
-    with op_cols[2]:
-        st.metric("Op Setting 3", f"{sensor_data.get('op_setting3', 0):.2f}")
-    
-    # Model Predictions Section
-    st.markdown("---")
-    st.markdown("### 🤖 Deep Learning Model Predictions")
-    
+    section("OPERATING SETTINGS")
+    oc1, oc2, oc3 = st.columns(3)
+    with oc1:
+        st.markdown(hud_metric("ALTITUDE", f"{sensor_data.get('op_setting1', 0):.4f}"), unsafe_allow_html=True)
+    with oc2:
+        st.markdown(hud_metric("MACH NUMBER", f"{sensor_data.get('op_setting2', 0):.4f}"), unsafe_allow_html=True)
+    with oc3:
+        st.markdown(hud_metric("TRA", f"{sensor_data.get('op_setting3', 0):.1f}"), unsafe_allow_html=True)
+
+    # Model Predictions
+    section("DEEP LEARNING PREDICTIONS")
+
     if dataset in st.session_state.get('models_loaded', {}):
-        if st.button("🔮 Run All 4 Models", type="primary", key="predict_button"):
-            with st.spinner("Running predictions from all models..."):
+        if st.button("RUN ALL 4 MODELS", type="primary", key="ed_predict"):
+            with st.spinner("Running inference..."):
                 simulator = st.session_state.simulators[dataset]
                 sensor_df = simulator.create_sensor_dataframe(engine, sequence_length=50)
-                
                 manager = st.session_state.model_manager
+                actual_rul = engine.current_rul
+
                 try:
-                    actual_rul = engine.current_rul
-                    
-                    ensemble_result = manager.predict_ensemble(
-                        sensor_df, 
-                        dataset,
-                        actual_rul=actual_rul,
-                        sequence_length=50
-                    )
-                    
-                    # Display ensemble result
-                    st.markdown("#### 🎯 Ensemble Prediction")
-                    ens_col1, ens_col2, ens_col3 = st.columns(3)
-                    
-                    with ens_col1:
-                        st.metric(
-                            "Ensemble RUL",
-                            f"{ensemble_result.ensemble_rul:.2f} cycles",
-                            delta=f"{ensemble_result.ensemble_rul - engine.current_rul:+.2f}"
-                        )
-                    
-                    with ens_col2:
-                        st.metric(
-                            "Confidence",
-                            f"{ensemble_result.ensemble_confidence*100:.1f}%"
-                        )
-                    
-                    with ens_col3:
-                        st.metric(
-                            "Model Agreement",
-                            f"{ensemble_result.model_agreement*100:.1f}%"
-                        )
-                    
-                    # Individual predictions comparison
-                    st.markdown("#### 📊 Individual Model Performance")
-                    
+                    ensemble_result = manager.predict_ensemble(sensor_df, dataset, sequence_length=50, actual_rul=actual_rul)
+
+                    e1, e2, e3 = st.columns(3)
+                    with e1:
+                        st.markdown(hud_metric("ENSEMBLE RUL", f"{ensemble_result.ensemble_rul:.1f}", f"Confidence: {ensemble_result.ensemble_confidence*100:.0f}%"), unsafe_allow_html=True)
+                    with e2:
+                        st.markdown(hud_metric("AGREEMENT", f"{ensemble_result.model_agreement*100:.0f}%", f"Best: {ensemble_result.best_model}"), unsafe_allow_html=True)
+                    with e3:
+                        error = abs(ensemble_result.ensemble_rul - actual_rul)
+                        st.markdown(hud_metric("ERROR", f"{error:.1f}", f"{error/max(actual_rul,1)*100:.1f}%", "positive" if error < 10 else "negative"), unsafe_allow_html=True)
+
+                    # Bar chart
+                    fig = go.Figure()
+                    model_names = [p.model_name for p in ensemble_result.individual_predictions]
+                    preds = [p.predicted_rul for p in ensemble_result.individual_predictions]
+                    colors = ['#00d4ff' if n == ensemble_result.best_model else '#1a3a5c' for n in model_names]
+                    fig.add_trace(go.Bar(x=model_names, y=preds, marker_color=colors,
+                                         text=[f"{p:.1f}" for p in preds], textposition='outside', textfont=dict(color='#7eb8da')))
+                    fig.add_hline(y=ensemble_result.ensemble_rul, line_dash="dash", line_color="#00d4ff",
+                                  annotation_text=f"Ensemble: {ensemble_result.ensemble_rul:.1f}", annotation_font_color="#00d4ff")
+                    fig.add_hline(y=actual_rul, line_dash="dot", line_color="#ffa500",
+                                  annotation_text=f"Simulated: {actual_rul:.1f}", annotation_font_color="#ffa500")
+                    fig.update_layout(**dark_layout("MODEL PREDICTIONS COMPARISON", 350))
+                    st.plotly_chart(fig, use_container_width=True)
+
+                    # Table
                     pred_data = []
                     for pred in ensemble_result.individual_predictions:
-                        error = abs(pred.predicted_rul - actual_rul)
-                        error_pct = (error / actual_rul * 100) if actual_rul > 0 else 0
-                        
-                        # UPDATED: Use display name (model_name) which already has alias applied
-                        pred_data.append({
-                            'Model': pred.model_name.replace('_', ' ').title(),
-                            'Predicted RUL': pred.predicted_rul,
-                            'Actual RUL': actual_rul,
-                            'Error': error,
-                            'Error %': error_pct,
-                            'Confidence': pred.confidence * 100,
-                            'Time (ms)': pred.prediction_time * 1000
-                        })
-                    
-                    pred_df = pd.DataFrame(pred_data)
-                    
-                    # Bar chart comparison
-                    fig = go.Figure()
-                    
-                    model_names = pred_df['Model'].tolist()
-                    predictions = pred_df['Predicted RUL'].tolist()
-                    
-                    fig.add_trace(go.Bar(
-                        name='Predicted RUL',
-                        x=model_names,
-                        y=predictions,
-                        marker_color='lightblue',
-                        text=[f"{p:.1f}" for p in predictions],
-                        textposition='auto'
-                    ))
-                    
-                    # Add ensemble line
-                    fig.add_hline(
-                        y=ensemble_result.ensemble_rul,
-                        line_dash="dash",
-                        line_color="blue",
-                        annotation_text=f"Ensemble: {ensemble_result.ensemble_rul:.1f}",
-                        annotation_position="right"
-                    )
-                    
-                    # Add actual RUL line
-                    fig.add_hline(
-                        y=actual_rul,
-                        line_dash="dot",
-                        line_color="red",
-                        annotation_text=f"Actual: {actual_rul:.1f}",
-                        annotation_position="left"
-                    )
-                    
-                    fig.update_layout(
-                        title="Model Predictions vs Actual RUL",
-                        xaxis_title="Model",
-                        yaxis_title="RUL (cycles)",
-                        height=400,
-                        hovermode='x unified'
-                    )
-                    
-                    st.plotly_chart(fig, use_container_width=True)
-                    
-                    # Detailed table
-                    st.dataframe(
-                        pred_df.style.highlight_min(subset=['Error'], color='lightgreen')
-                        .format({
-                            'Predicted RUL': '{:.2f}',
-                            'Actual RUL': '{:.2f}',
-                            'Error': '{:.2f}',
-                            'Error %': '{:.1f}%',
-                            'Confidence': '{:.1f}%',
-                            'Time (ms)': '{:.1f}'
-                        }),
-                        use_container_width=True
-                    )
-                    
-                    # Performance insights
-                    best_model = pred_df.loc[pred_df['Error'].idxmin(), 'Model']
-                    best_error = pred_df['Error'].min()
-                    
-                    col1, col2 = st.columns(2)
-                    with col1:
-                        st.success(f"🏆 **Best Model**: {best_model} (Error: {best_error:.2f} cycles)")
-                    with col2:
-                        avg_error = pred_df['Error'].mean()
-                        st.info(f"📊 **Average Error**: {avg_error:.2f} cycles")
-                    
+                        me = abs(pred.predicted_rul - actual_rul)
+                        pred_data.append({'Model': pred.model_name, 'Predicted RUL': f"{pred.predicted_rul:.1f}",
+                                          'Error': f"{me:.1f}", 'Confidence': f"{pred.confidence*100:.0f}%",
+                                          'Time (ms)': f"{pred.prediction_time*1000:.0f}"})
+                    st.dataframe(pd.DataFrame(pred_data), use_container_width=True)
+
                 except Exception as e:
-                    st.error(f"❌ Error during prediction: {str(e)}")
-                    with st.expander("Error Details"):
-                        import traceback
-                        st.code(traceback.format_exc())
+                    st.error(f"Prediction error: {str(e)}")
     else:
-        st.info("⚠️ Models not loaded for this dataset. Load models from the main dashboard.")
-    
-    # Health Assessment
-    st.markdown("---")
-    st.markdown("### 🏥 Health Assessment")
-    
-    col1, col2 = st.columns(2)
-    
-    with col1:
-        # Health gauge
-        fig_gauge = go.Figure(go.Indicator(
-            mode="gauge+number+delta",
-            value=engine.current_rul,
-            domain={'x': [0, 1], 'y': [0, 1]},
-            title={'text': "RUL Health Index"},
-            delta={'reference': 130},
-            gauge={
-                'axis': {'range': [None, 130]},
-                'bar': {'color': "darkblue"},
-                'steps': [
-                    {'range': [0, 30], 'color': "#ffcccc"},
-                    {'range': [30, 80], 'color': "#fff4cc"},
-                    {'range': [80, 130], 'color': "#ccffcc"}
-                ],
-                'threshold': {
-                    'line': {'color': "red", 'width': 4},
-                    'thickness': 0.75,
-                    'value': 30
-                }
-            }
-        ))
-        
-        fig_gauge.update_layout(height=300)
-        st.plotly_chart(fig_gauge, use_container_width=True)
-    
-    with col2:
-        # Degradation rate chart
-        fig_deg = go.Figure()
-        
-        # Simulate degradation trend
-        cycles_ahead = 50
-        future_rul = []
-        for i in range(cycles_ahead):
-            predicted_rul = max(0, engine.current_rul - (i * engine.degradation_rate))
-            future_rul.append(predicted_rul)
-        
-        fig_deg.add_trace(go.Scatter(
-            x=list(range(engine.current_cycle, engine.current_cycle + cycles_ahead)),
-            y=future_rul,
-            mode='lines',
-            fill='tozeroy',
-            name='Projected RUL',
-            line=dict(color='rgba(31, 119, 180, 0.8)')
-        ))
-        
-        fig_deg.add_hline(y=30, line_dash="dash", line_color="red",
-                         annotation_text="Critical Threshold")
-        
-        fig_deg.update_layout(
-            title="RUL Projection (Next 50 Cycles)",
-            xaxis_title="Cycle",
-            yaxis_title="RUL",
-            height=300,
-            showlegend=False
-        )
-        
-        st.plotly_chart(fig_deg, use_container_width=True)
-    
+        st.info("Load models from the main dashboard to enable predictions.")
+
     # Maintenance Recommendations
-    st.markdown("---")
-    st.markdown("### 🔧 Maintenance Recommendations")
-    
+    section("MAINTENANCE RECOMMENDATIONS")
     if engine.current_rul < 30:
-        st.error("🚨 **IMMEDIATE MAINTENANCE REQUIRED**")
-        st.markdown("""
-        - **Priority**: CRITICAL
-        - **Action**: Ground aircraft immediately
-        - **Estimated Downtime**: 48-72 hours
-        - **Recommended Actions**:
-          - Complete engine inspection
-          - Replace degraded components
-          - Comprehensive system check
-        """)
+        st.markdown('<div style="background:#ff444422; border:1px solid #ff4444; border-radius:6px; padding:1rem; color:#ff4444; font-family:Courier New;"><b>IMMEDIATE MAINTENANCE REQUIRED</b><br>Priority: CRITICAL | Ground aircraft immediately | Est. downtime: 48-72h</div>', unsafe_allow_html=True)
     elif engine.current_rul < 80:
-        st.warning("⚠️ **MAINTENANCE RECOMMENDED**")
-        st.markdown("""
-        - **Priority**: HIGH
-        - **Action**: Schedule maintenance within 30 cycles
-        - **Estimated Downtime**: 24-36 hours
-        - **Recommended Actions**:
-          - Preventive component replacement
-          - Detailed inspection
-          - Performance optimization
-        """)
+        st.markdown('<div style="background:#ffa50022; border:1px solid #ffa500; border-radius:6px; padding:1rem; color:#ffa500; font-family:Courier New;"><b>MAINTENANCE RECOMMENDED</b><br>Priority: HIGH | Schedule within 30 cycles | Est. downtime: 24-36h</div>', unsafe_allow_html=True)
     else:
-        st.success("✅ **ENGINE HEALTHY**")
-        st.markdown("""
-        - **Priority**: LOW
-        - **Action**: Continue normal operations
-        - **Next Check**: Routine inspection at cycle +50
-        - **Recommended Actions**:
-          - Regular monitoring
-          - Standard maintenance schedule
-        """)
-    
-    # Maintenance history
+        st.markdown('<div style="background:#00ff8822; border:1px solid #00ff88; border-radius:6px; padding:1rem; color:#00ff88; font-family:Courier New;"><b>ENGINE HEALTHY</b><br>Priority: LOW | Continue normal operations | Next check: +50 cycles</div>', unsafe_allow_html=True)
+
     if engine.last_maintenance_cycle > 0:
         cycles_since = engine.current_cycle - engine.last_maintenance_cycle
-        st.info(f"ℹ️ Last maintenance: {cycles_since} cycles ago (Cycle {engine.last_maintenance_cycle})")
+        st.caption(f"Last maintenance: {cycles_since} cycles ago (Cycle {engine.last_maintenance_cycle})")
 
-# Run the page
-if __name__ == "__main__":
-    render_engine_details()
+
+# Page entry
+render_engine_details()

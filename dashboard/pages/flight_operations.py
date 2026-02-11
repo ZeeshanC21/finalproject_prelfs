@@ -1,578 +1,607 @@
 """
-pages/flight_operations.py - Flight Operations Page
-
-Engine-health-aware flight optimization, route planning,
-and operational decision support for aircraft fleet management.
+Flight Operations Dashboard Page
+Engine dispatch board, fleet readiness, and operational risk assessment
+using real fleet data from session state.
 """
 
 import streamlit as st
+import plotly.graph_objects as go
 import pandas as pd
 import numpy as np
-import plotly.graph_objects as go
-import plotly.express as px
-from plotly.subplots import make_subplots
-from datetime import datetime, timedelta
-from typing import Dict, List, Any
-import random
 
+from core.dashboard_api import active_dataset, get_fleet, has_fleet
 from config.settings import (
-    COLORS, STATUS_EMOJI, HEALTH_THRESHOLDS
+    DATASET_INFO,
+    HEALTH_THRESHOLDS,
+    MAINTENANCE_COSTS,
+    get_display_name,
+    get_dataset_best_model,
 )
+from algorithms.engine_algorithms import assess_route_risk
 
-def render(dashboard_data: Dict[str, Any]):
-    """Render the flight operations page"""
-    
-    st.header("✈️ Flight Operations")
-    
-    # Extract operational data
-    fleet_health = dashboard_data.get('fleet_health', {})
-    flight_assignments = dashboard_data.get('flight_assignments', [])
-    
-    # Operations overview
-    render_operations_overview(fleet_health, flight_assignments)
-    
-    # Flight assignments and optimization
-    st.subheader("Flight Assignments & Optimization")
-    render_flight_assignments(fleet_health, flight_assignments)
-    
-    # Route optimization
-    st.subheader("Route Optimization")
-    render_route_optimization()
-    
-    # Operational impact assessment
-    st.subheader("Operational Impact Assessment")
-    render_operational_impact(fleet_health)
+# ---------------------------------------------------------------------------
+# Theme constants (Aviation Cockpit Dark UI)
+# ---------------------------------------------------------------------------
+BG = "#0f1923"
+CYAN = "#00d4ff"
+GREEN = "#00ff88"
+ORANGE = "#ffa500"
+RED = "#ff4444"
+TEXT = "#7eb8da"
+FONT = "Courier New"
+GRID = "#1a3a5c"
 
-def render_operations_overview(fleet_health: Dict[str, Any], flight_assignments: List[Dict[str, Any]]):
-    """Render operations overview metrics"""
-    
-    # Calculate operational metrics
-    total_engines = len(fleet_health)
-    available_engines = sum(1 for engine in fleet_health.values() 
-                           if engine.get('health_status') != 'CRITICAL')
-    
-    # Simulate operational data
-    scheduled_flights = 45  # Daily flights
-    completed_flights = 42
-    cancelled_flights = 2
-    delayed_flights = 6
-    
-    on_time_performance = (completed_flights - delayed_flights) / max(scheduled_flights, 1)
-    completion_rate = completed_flights / max(scheduled_flights, 1)
-    
-    # Display metrics
-    col1, col2, col3, col4, col5 = st.columns(5)
-    
-    with col1:
-        st.metric(
-            "Available Engines",
-            f"{available_engines}/{total_engines}",
-            delta=f"{available_engines/max(total_engines,1)*100:.1f}%"
-        )
-    
-    with col2:
-        st.metric(
-            "Scheduled Flights",
-            scheduled_flights,
-            delta="Daily"
-        )
-    
-    with col3:
-        st.metric(
-            "On-Time Performance", 
-            f"{on_time_performance*100:.1f}%",
-            delta="↑2.1% vs yesterday"
-        )
-    
-    with col4:
-        st.metric(
-            "Completion Rate",
-            f"{completion_rate*100:.1f}%",
-            delta="↑1.3% vs avg"
-        )
-    
-    with col5:
-        fuel_efficiency = 0.94  # Simulated
-        st.metric(
-            "Fuel Efficiency",
-            f"{fuel_efficiency*100:.1f}%",
-            delta="↑0.8% vs plan"
-        )
-
-def render_flight_assignments(fleet_health: Dict[str, Any], flight_assignments: List[Dict[str, Any]]):
-    """Render flight assignments with engine health consideration"""
-    
-    # Generate sample flight assignments if none exist
-    if not flight_assignments:
-        flight_assignments = generate_sample_flight_assignments(fleet_health)
-    
-    # Flight assignment optimization controls
-    col1, col2, col3 = st.columns(3)
-    
-    with col1:
-        optimization_mode = st.selectbox(
-            "Optimization Mode",
-            ["Health-Aware", "Fuel Efficiency", "Schedule Priority", "Balanced"]
-        )
-    
-    with col2:
-        min_rul_threshold = st.number_input("Min RUL Threshold", value=30, min_value=0, max_value=200)
-    
-    with col3:
-        if st.button("Optimize Assignments"):
-            st.success("Flight assignments optimized successfully!")
-    
-    # Flight assignments table
-    if flight_assignments:
-        df = pd.DataFrame(flight_assignments)
-        
-        # Add styling based on engine health
-        def style_health_risk(risk):
-            if risk == 'High':
-                return 'background-color: #ffebee; color: #c62828'
-            elif risk == 'Medium':
-                return 'background-color: #fff3e0; color: #ef6c00'
-            else:
-                return 'background-color: #e8f5e8; color: #2e7d32'
-        
-        styled_df = df.style.applymap(style_health_risk, subset=['Risk Assessment'] if 'Risk Assessment' in df.columns else [])
-        
-        st.dataframe(styled_df, use_container_width=True, height=300)
-        
-        # Assignment analysis
-        render_assignment_analysis(df)
-
-def render_assignment_analysis(df: pd.DataFrame):
-    """Render analysis of flight assignments"""
-    
-    col1, col2 = st.columns(2)
-    
-    with col1:
-        # Risk distribution
-        if 'Risk Assessment' in df.columns:
-            risk_counts = df['Risk Assessment'].value_counts()
-            
-            fig = go.Figure(data=[go.Bar(
-                x=risk_counts.index,
-                y=risk_counts.values,
-                marker_color=['#4CAF50', '#FFB300', '#FF4444']
-            )])
-            
-            fig.update_layout(
-                title="Flight Risk Distribution",
-                xaxis_title="Risk Level",
-                yaxis_title="Number of Flights",
-                height=300
-            )
-            
-            st.plotly_chart(fig, use_container_width=True)
-    
-    with col2:
-        # Engine utilization
-        if 'Engine ID' in df.columns:
-            engine_utilization = df['Engine ID'].value_counts().head(10)
-            
-            fig = go.Figure(data=[go.Bar(
-                x=engine_utilization.values,
-                y=engine_utilization.index,
-                orientation='h',
-                marker_color='#2196F3'
-            )])
-            
-            fig.update_layout(
-                title="Top 10 Engine Utilization",
-                xaxis_title="Number of Flights",
-                yaxis_title="Engine ID",
-                height=300
-            )
-            
-            st.plotly_chart(fig, use_container_width=True)
-
-def render_route_optimization():
-    """Render route optimization interface"""
-    
-    # Route optimization parameters
-    col1, col2, col3 = st.columns(3)
-    
-    with col1:
-        origin = st.selectbox("Origin", ["JFK", "LAX", "ORD", "ATL", "DFW", "DEN", "SFO", "LAS"])
-    
-    with col2:
-        destination = st.selectbox("Destination", ["LHR", "CDG", "FRA", "AMS", "MAD", "FCO", "ZUR", "VIE"])
-    
-    with col3:
-        optimization_criteria = st.selectbox(
-            "Optimization Criteria",
-            ["Engine Health", "Fuel Efficiency", "Time", "Cost", "Multi-Objective"]
-        )
-    
-    if st.button("Analyze Routes"):
-        render_route_analysis(origin, destination, optimization_criteria)
-
-def render_route_analysis(origin: str, destination: str, criteria: str):
-    """Render route analysis results"""
-    
-    # Generate sample route alternatives
-    routes = [
-        {
-            'Route': f"{origin}-{destination} Direct",
-            'Distance (nm)': random.randint(3500, 4500),
-            'Flight Time (h)': round(random.uniform(7.5, 9.5), 1),
-            'Fuel Consumption (lbs)': random.randint(45000, 65000),
-            'Engine Stress Score': round(random.uniform(0.3, 0.8), 2),
-            'Weather Impact': random.choice(['Low', 'Medium', 'High']),
-            'Recommended': random.choice([True, False])
-        }
-        for _ in range(3)
-    ]
-    
-    # Add waypoint routes
-    waypoints = ['EGLL', 'LFPG', 'EDDF']
-    for waypoint in waypoints:
-        routes.append({
-            'Route': f"{origin}-{waypoint}-{destination}",
-            'Distance (nm)': random.randint(3800, 5200),
-            'Flight Time (h)': round(random.uniform(8.2, 10.8), 1),
-            'Fuel Consumption (lbs)': random.randint(50000, 75000),
-            'Engine Stress Score': round(random.uniform(0.2, 0.7), 2),
-            'Weather Impact': random.choice(['Low', 'Medium', 'High']),
-            'Recommended': random.choice([True, False])
-        })
-    
-    df_routes = pd.DataFrame(routes)
-    
-    # Mark recommended route
-    df_routes.loc[0, 'Recommended'] = True  # Make first route recommended
-    
-    # Style the table
-    def highlight_recommended(row):
-        if row['Recommended']:
-            return ['background-color: #e8f5e8'] * len(row)
-        return [''] * len(row)
-    
-    styled_df = df_routes.style.apply(highlight_recommended, axis=1)
-    st.dataframe(styled_df, use_container_width=True)
-    
-    # Route comparison chart
-    col1, col2 = st.columns(2)
-    
-    with col1:
-        # Fuel consumption vs engine stress
-        fig = go.Figure()
-        
-        colors = ['green' if rec else 'blue' for rec in df_routes['Recommended']]
-        
-        fig.add_trace(go.Scatter(
-            x=df_routes['Engine Stress Score'],
-            y=df_routes['Fuel Consumption (lbs)'],
-            mode='markers+text',
-            text=df_routes['Route'],
-            textposition="top center",
-            marker=dict(size=10, color=colors),
-            name='Routes'
-        ))
-        
-        fig.update_layout(
-            title="Route Comparison: Engine Stress vs Fuel Consumption",
-            xaxis_title="Engine Stress Score",
-            yaxis_title="Fuel Consumption (lbs)",
-            height=400
-        )
-        
-        st.plotly_chart(fig, use_container_width=True)
-    
-    with col2:
-        # Multi-criteria analysis
-        criteria_weights = {
-            'Fuel Efficiency': 0.3,
-            'Engine Health': 0.4,
-            'Time': 0.2,
-            'Weather': 0.1
-        }
-        
-        fig = go.Figure()
-        
-        for i, route in enumerate(routes[:3]):  # Show top 3 routes
-            scores = [
-                1 - route['Fuel Consumption (lbs)'] / 75000,  # Fuel efficiency
-                1 - route['Engine Stress Score'],  # Engine health
-                1 - route['Flight Time (h)'] / 12,  # Time efficiency
-                0.8 if route['Weather Impact'] == 'Low' else 0.5  # Weather
-            ]
-            
-            fig.add_trace(go.Scatterpolar(
-                r=scores,
-                theta=list(criteria_weights.keys()),
-                fill='toself',
-                name=route['Route'],
-                opacity=0.7
-            ))
-        
-        fig.update_layout(
-            polar=dict(
-                radialaxis=dict(
-                    visible=True,
-                    range=[0, 1]
-                )
-            ),
-            title="Multi-Criteria Route Analysis",
-            height=400
-        )
-        
-        st.plotly_chart(fig, use_container_width=True)
-
-def render_operational_impact(fleet_health: Dict[str, Any]):
-    """Render operational impact assessment"""
-    
-    col1, col2 = st.columns(2)
-    
-    with col1:
-        st.subheader("Engine Health Impact on Operations")
-        
-        # Calculate impact metrics
-        health_impact_data = []
-        for engine_id, engine_data in fleet_health.items():
-            health_status = engine_data.get('health_status', 'UNKNOWN')
-            rul_pred = engine_data.get('rul_prediction', {})
-            
-            if isinstance(rul_pred, dict):
-                predicted_rul = rul_pred.get('predicted_rul', 0)
-            else:
-                predicted_rul = rul_pred if rul_pred else 0
-            
-            # Calculate operational impact score
-            if health_status == 'CRITICAL':
-                impact_score = 0.9
-                operational_restriction = 'High'
-            elif health_status == 'WARNING':
-                impact_score = 0.6
-                operational_restriction = 'Medium'
-            else:
-                impact_score = 0.2
-                operational_restriction = 'Low'
-            
-            health_impact_data.append({
-                'Engine ID': engine_id,
-                'Health Status': health_status,
-                'RUL': predicted_rul,
-                'Impact Score': impact_score,
-                'Operational Restriction': operational_restriction,
-                'Recommended Action': get_recommended_action(health_status, predicted_rul)
-            })
-        
-        # Generate sample data if empty
-        if not health_impact_data:
-            for i in range(10):
-                health_status = random.choice(['HEALTHY', 'WARNING', 'CRITICAL'])
-                predicted_rul = random.randint(10, 150)
-                
-                if health_status == 'CRITICAL':
-                    impact_score = random.uniform(0.7, 0.9)
-                    operational_restriction = 'High'
-                elif health_status == 'WARNING':
-                    impact_score = random.uniform(0.4, 0.7)
-                    operational_restriction = 'Medium'
-                else:
-                    impact_score = random.uniform(0.1, 0.4)
-                    operational_restriction = 'Low'
-                
-                health_impact_data.append({
-                    'Engine ID': f'ENG_{i+1:03d}',
-                    'Health Status': health_status,
-                    'RUL': predicted_rul,
-                    'Impact Score': impact_score,
-                    'Operational Restriction': operational_restriction,
-                    'Recommended Action': get_recommended_action(health_status, predicted_rul)
-                })
-        
-        df_impact = pd.DataFrame(health_impact_data)
-        
-        # Sort by impact score
-        df_impact = df_impact.sort_values('Impact Score', ascending=False)
-        
-        # Display top impacted engines
-        st.dataframe(df_impact.head(10), use_container_width=True)
-    
-    with col2:
-        st.subheader("Operational Constraints Timeline")
-        
-        # Generate timeline of operational constraints
-        dates = pd.date_range(start=datetime.now(), periods=30, freq='D')
-        constraints_timeline = []
-        
-        for date in dates:
-            # Simulate varying constraint levels
-            base_constraints = 0.1
-            seasonal_factor = 0.05 * np.sin(2 * np.pi * date.timetuple().tm_yday / 365)
-            random_factor = np.random.normal(0, 0.02)
-            
-            constraint_level = max(0, min(1, base_constraints + seasonal_factor + random_factor))
-            
-            constraints_timeline.append({
-                'date': date,
-                'constraint_level': constraint_level,
-                'affected_flights': int(constraint_level * 50),  # Max 50 flights affected
-                'severity': 'High' if constraint_level > 0.2 else 'Medium' if constraint_level > 0.1 else 'Low'
-            })
-        
-        df_timeline = pd.DataFrame(constraints_timeline)
-        
-        fig = go.Figure()
-        
-        # Add constraint level line
-        fig.add_trace(go.Scatter(
-            x=df_timeline['date'],
-            y=df_timeline['constraint_level'],
-            mode='lines+markers',
-            name='Constraint Level',
-            yaxis='y',
-            line=dict(color='#FF6B6B')
-        ))
-        
-        # Add affected flights bars
-        fig.add_trace(go.Bar(
-            x=df_timeline['date'],
-            y=df_timeline['affected_flights'],
-            name='Affected Flights',
-            yaxis='y2',
-            opacity=0.6,
-            marker_color='#4ECDC4'
-        ))
-        
-        fig.update_layout(
-            title="30-Day Operational Constraints Forecast",
-            xaxis_title="Date",
-            yaxis=dict(title="Constraint Level", side="left"),
-            yaxis2=dict(title="Affected Flights", side="right", overlaying="y"),
-            height=400
-        )
-        
-        st.plotly_chart(fig, use_container_width=True)
-    
-    # Action items for operations team
-    st.subheader("Operational Action Items")
-    
-    action_items = [
-        {
-            'Priority': 'High',
-            'Action': 'Review flight assignments for engines with RUL < 30 cycles',
-            'Owner': 'Flight Dispatch',
-            'Due Date': (datetime.now() + timedelta(days=1)).strftime('%Y-%m-%d'),
-            'Status': 'In Progress'
-        },
-        {
-            'Priority': 'Medium',
-            'Action': 'Update route optimization parameters for weather season',
-            'Owner': 'Flight Planning',
-            'Due Date': (datetime.now() + timedelta(days=3)).strftime('%Y-%m-%d'),
-            'Status': 'Pending'
-        },
-        {
-            'Priority': 'Medium',
-            'Action': 'Coordinate with maintenance for engine rotations',
-            'Owner': 'Operations Control',
-            'Due Date': (datetime.now() + timedelta(days=2)).strftime('%Y-%m-%d'),
-            'Status': 'Pending'
-        },
-        {
-            'Priority': 'Low',
-            'Action': 'Review fuel efficiency targets for Q4',
-            'Owner': 'Flight Operations',
-            'Due Date': (datetime.now() + timedelta(days=7)).strftime('%Y-%m-%d'),
-            'Status': 'Not Started'
-        }
-    ]
-    
-    df_actions = pd.DataFrame(action_items)
-    
-    # Style based on priority
-    def style_priority(priority):
-        if priority == 'High':
-            return 'background-color: #ffebee; color: #c62828'
-        elif priority == 'Medium':
-            return 'background-color: #fff3e0; color: #ef6c00'
-        else:
-            return 'background-color: #e8f5e8; color: #2e7d32'
-    
-    styled_actions = df_actions.style.applymap(style_priority, subset=['Priority'])
-    st.dataframe(styled_actions, use_container_width=True, hide_index=True)
-
-def generate_sample_flight_assignments(fleet_health: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Generate sample flight assignments"""
-    
-    assignments = []
-    engine_ids = list(fleet_health.keys())[:10] if fleet_health else [f'ENG_{i:03d}' for i in range(10)]
-    
-    routes = [
-        ('JFK', 'LHR'), ('LAX', 'NRT'), ('ORD', 'FRA'), ('ATL', 'CDG'),
-        ('DFW', 'AMS'), ('DEN', 'ZUR'), ('SFO', 'MAD'), ('LAS', 'FCO')
-    ]
-    
-    aircraft_types = ['A320', 'A330', 'B737', 'B777', 'B787']
-    
-    for i, engine_id in enumerate(engine_ids):
-        origin, destination = routes[i % len(routes)]
-        aircraft_type = aircraft_types[i % len(aircraft_types)]
-        
-        # Get engine health data
-        if fleet_health and engine_id in fleet_health:
-            engine_data = fleet_health[engine_id]
-            health_status = engine_data.get('health_status', 'HEALTHY')
-            rul_pred = engine_data.get('rul_prediction', {})
-            
-            if isinstance(rul_pred, dict):
-                predicted_rul = rul_pred.get('predicted_rul', 100)
-            else:
-                predicted_rul = rul_pred if rul_pred else 100
-        else:
-            health_status = random.choice(['HEALTHY', 'WARNING', 'CRITICAL'])
-            predicted_rul = random.randint(20, 150)
-        
-        # Determine risk assessment
-        if health_status == 'CRITICAL' or predicted_rul < 30:
-            risk_assessment = 'High'
-        elif health_status == 'WARNING' or predicted_rul < 60:
-            risk_assessment = 'Medium'
-        else:
-            risk_assessment = 'Low'
-        
-        flight_time = round(random.uniform(6.0, 12.0), 1)
-        departure_time = datetime.now() + timedelta(hours=random.randint(1, 48))
-        
-        assignments.append({
-            'Flight ID': f'FL{1000 + i}',
-            'Engine ID': engine_id,
-            'Aircraft Type': aircraft_type,
-            'Route': f'{origin}-{destination}',
-            'Departure': departure_time.strftime('%Y-%m-%d %H:%M'),
-            'Flight Time (h)': flight_time,
-            'Engine RUL': predicted_rul,
-            'Health Status': health_status,
-            'Risk Assessment': risk_assessment,
-            'Assignment Score': round(random.uniform(0.6, 0.95), 2)
-        })
-    
-    return assignments
-
-def get_recommended_action(health_status: str, rul: float) -> str:
-    """Get recommended action based on engine health"""
-    
-    if health_status == 'CRITICAL' or rul < 20:
-        return 'Ground immediately'
-    elif health_status == 'WARNING' or rul < 50:
-        return 'Restrict to short routes'
-    elif rul < 100:
-        return 'Monitor closely'
-    else:
-        return 'Normal operations'
-    
-
-if __name__ == "__main__":
-    st.set_page_config(page_title="Flight Operations", page_icon="✈️", layout="wide")
-
-dashboard_data = {
-    "fleet_health": st.session_state.get("fleet", {}),
-    "flight_assignments": st.session_state.get("flight_assignments", [])
+DISPATCH_COLORS = {
+    "CLEARED": GREEN,
+    "RESTRICTED": ORANGE,
+    "GROUNDED": RED,
 }
 
-render(dashboard_data)
+STATUS_COLORS = {
+    "Healthy": GREEN,
+    "Warning": ORANGE,
+    "Critical": RED,
+}
+
+
+def _dark_layout(**overrides) -> dict:
+    """Return a standard dark Plotly layout dict."""
+    base = dict(
+        paper_bgcolor=BG,
+        plot_bgcolor=BG,
+        font=dict(color=TEXT, family=FONT),
+        xaxis=dict(gridcolor=GRID, zerolinecolor=GRID),
+        yaxis=dict(gridcolor=GRID, zerolinecolor=GRID),
+        margin=dict(l=50, r=30, t=40, b=40),
+        legend=dict(font=dict(color=TEXT, family=FONT)),
+    )
+    base.update(overrides)
+    return base
+
+
+def _section(title: str):
+    """Render a styled section header."""
+    st.markdown(
+        f'<div style="color:{CYAN}; font-family:{FONT}; font-size:1.1rem; '
+        f'letter-spacing:2px; text-transform:uppercase; border-bottom:1px solid {GRID}; '
+        f'padding-bottom:0.5rem; margin:1.5rem 0 1rem 0;">{title}</div>',
+        unsafe_allow_html=True,
+    )
+
+
+def _hud_metric(label, value, delta=None, delta_type="neutral"):
+    """Return HTML for a single HUD-style metric card."""
+    colors = {"positive": GREEN, "negative": RED, "neutral": ORANGE}
+    delta_html = (
+        f'<div style="font-size:0.75rem; font-family:{FONT}; '
+        f'color:{colors.get(delta_type, ORANGE)}">{delta}</div>'
+        if delta
+        else ""
+    )
+    return (
+        f'<div style="background:linear-gradient(180deg,#0f1923,#131f2e); '
+        f'border:1px solid {GRID}; border-radius:6px; padding:0.8rem; text-align:center;">'
+        f'<div style="color:#5a8fa8; font-size:0.65rem; text-transform:uppercase; '
+        f'letter-spacing:1.5px; font-family:{FONT};">{label}</div>'
+        f'<div style="color:#e0f0ff; font-size:1.5rem; font-weight:bold; '
+        f'font-family:{FONT}; margin:4px 0;">{value}</div>'
+        f'{delta_html}</div>'
+    )
+
+
+# ---------------------------------------------------------------------------
+# Data helpers
+# ---------------------------------------------------------------------------
+
+def _build_fleet_df(fleet: dict) -> pd.DataFrame:
+    """Convert fleet dict into a DataFrame with dispatch information.
+
+    Uses the Algorithm 5 route risk assessment for dispatch decisions
+    instead of simple health-status mapping.
+    """
+    rows = []
+    for eid, eng in fleet.items():
+        # Use unified route risk algorithm
+        risk = assess_route_risk(eng, route_duration_hours=8.0)
+
+        rows.append(
+            {
+                "engine_id": eng.engine_id,
+                "label": f"ENG-{eng.engine_id:03d}",
+                "current_rul": eng.current_rul,
+                "current_cycle": eng.current_cycle,
+                "health_status": eng.health_status,
+                "degradation_rate": eng.degradation_rate,
+                "total_flights": eng.total_flights,
+                "anomaly_detected": eng.anomaly_detected,
+                "operating_condition": eng.operating_condition,
+                "last_maintenance_cycle": eng.last_maintenance_cycle,
+                "dispatch_status": risk["dispatch_status"],
+                "action": risk["recommendation"],
+                "risk_score": risk["risk_score"],
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+# ---------------------------------------------------------------------------
+# Section 1: Operations Summary
+# ---------------------------------------------------------------------------
+
+def _render_operations_summary(df: pd.DataFrame, dataset_type: str):
+    _section("Operations Summary")
+
+    total = len(df)
+    grounded = (df["dispatch_status"] == "GROUNDED").sum()
+    available = total - grounded
+    readiness = (available / total * 100) if total > 0 else 0.0
+    avg_rul = df["current_rul"].mean() if total > 0 else 0.0
+
+    c1, c2, c3, c4, c5 = st.columns(5)
+    with c1:
+        st.markdown(_hud_metric("Total Engines", total), unsafe_allow_html=True)
+    with c2:
+        st.markdown(
+            _hud_metric("Available", int(available), delta_type="positive"),
+            unsafe_allow_html=True,
+        )
+    with c3:
+        st.markdown(
+            _hud_metric(
+                "Grounded",
+                int(grounded),
+                delta=f"{grounded} offline" if grounded > 0 else None,
+                delta_type="negative" if grounded > 0 else "neutral",
+            ),
+            unsafe_allow_html=True,
+        )
+    with c4:
+        readiness_type = (
+            "positive" if readiness >= 90 else "negative" if readiness < 70 else "neutral"
+        )
+        st.markdown(
+            _hud_metric("Fleet Readiness", f"{readiness:.1f}%", delta_type=readiness_type),
+            unsafe_allow_html=True,
+        )
+    with c5:
+        st.markdown(
+            _hud_metric("Avg Fleet RUL", f"{avg_rul:.1f}", delta="cycles", delta_type="neutral"),
+            unsafe_allow_html=True,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Section 2: Engine Dispatch Board
+# ---------------------------------------------------------------------------
+
+def _render_dispatch_board(df: pd.DataFrame):
+    _section("Engine Dispatch Board")
+
+    sorted_df = df.sort_values("current_rul", ascending=True)
+
+    # Build HTML table
+    header_style = (
+        f"color:{CYAN}; font-family:{FONT}; font-size:0.7rem; "
+        f"text-transform:uppercase; letter-spacing:1px; padding:8px 10px; "
+        f"border-bottom:1px solid {GRID}; text-align:left;"
+    )
+    cell_style = (
+        f"font-family:{FONT}; font-size:0.8rem; padding:6px 10px; "
+        f"border-bottom:1px solid #0d1520;"
+    )
+
+    rows_html = ""
+    for _, row in sorted_df.iterrows():
+        health_color = STATUS_COLORS.get(row["health_status"], TEXT)
+        dispatch_color = DISPATCH_COLORS.get(row["dispatch_status"], TEXT)
+        anomaly_marker = (
+            f' <span style="color:{RED}; font-size:0.7rem;">[ANOMALY]</span>'
+            if row["anomaly_detected"]
+            else ""
+        )
+
+        rows_html += (
+            f'<tr style="background:{BG};">'
+            f'<td style="{cell_style} color:#e0f0ff; font-weight:bold;">{row["label"]}{anomaly_marker}</td>'
+            f'<td style="{cell_style} color:{health_color}; font-weight:bold;">{row["health_status"]}</td>'
+            f'<td style="{cell_style} color:{TEXT};">{row["current_rul"]:.1f}</td>'
+            f'<td style="{cell_style} color:{dispatch_color}; font-weight:bold;">{row["dispatch_status"]}</td>'
+            f'<td style="{cell_style} color:{TEXT}; font-size:0.75rem;">{row["action"]}</td>'
+            f'</tr>'
+        )
+
+    table_html = (
+        f'<div style="overflow-x:auto; border:1px solid {GRID}; border-radius:6px;">'
+        f'<table style="width:100%; border-collapse:collapse; background:{BG};">'
+        f'<thead><tr>'
+        f'<th style="{header_style}">Engine</th>'
+        f'<th style="{header_style}">Health</th>'
+        f'<th style="{header_style}">RUL (cycles)</th>'
+        f'<th style="{header_style}">Dispatch</th>'
+        f'<th style="{header_style}">Recommendation</th>'
+        f'</tr></thead>'
+        f'<tbody>{rows_html}</tbody>'
+        f'</table></div>'
+    )
+
+    st.markdown(table_html, unsafe_allow_html=True)
+
+    # Legend
+    legend_items = " | ".join(
+        f'<span style="color:{c}; font-family:{FONT};">{s}</span>'
+        for s, c in DISPATCH_COLORS.items()
+    )
+    st.markdown(
+        f'<div style="margin-top:0.5rem; font-size:0.75rem; color:{TEXT}; '
+        f'font-family:{FONT};">Dispatch legend: {legend_items}</div>',
+        unsafe_allow_html=True,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Section 3: Fleet Readiness Charts
+# ---------------------------------------------------------------------------
+
+def _render_readiness_charts(df: pd.DataFrame):
+    _section("Fleet Readiness")
+
+    col_left, col_right = st.columns(2)
+
+    # -- Donut chart: dispatch status counts --
+    with col_left:
+        counts = df["dispatch_status"].value_counts()
+        labels = counts.index.tolist()
+        values = counts.values.tolist()
+        colors = [DISPATCH_COLORS.get(s, TEXT) for s in labels]
+
+        fig = go.Figure(
+            data=[
+                go.Pie(
+                    labels=labels,
+                    values=values,
+                    hole=0.55,
+                    marker=dict(colors=colors, line=dict(color=BG, width=2)),
+                    textfont=dict(color=TEXT, family=FONT),
+                    textinfo="label+value+percent",
+                )
+            ]
+        )
+        fig.update_layout(
+            **_dark_layout(
+                title="Dispatch Status Distribution",
+                height=420,
+                showlegend=True,
+            )
+        )
+        st.plotly_chart(fig, use_container_width=True)
+
+    # -- Bar chart: engines sorted by RUL, colored by health --
+    with col_right:
+        sorted_df = df.sort_values("current_rul", ascending=True)
+        bar_colors = [STATUS_COLORS.get(s, TEXT) for s in sorted_df["health_status"]]
+
+        fig = go.Figure(
+            data=[
+                go.Bar(
+                    x=sorted_df["label"],
+                    y=sorted_df["current_rul"],
+                    marker_color=bar_colors,
+                    text=sorted_df["current_rul"].round(1),
+                    textposition="outside",
+                    textfont=dict(color=TEXT, family=FONT, size=9),
+                )
+            ]
+        )
+
+        # Threshold lines
+        fig.add_hline(
+            y=HEALTH_THRESHOLDS["HEALTHY"],
+            line_dash="dash",
+            line_color=GREEN,
+            annotation_text=f"Healthy > {HEALTH_THRESHOLDS['HEALTHY']}",
+            annotation_font=dict(color=GREEN, family=FONT, size=10),
+        )
+        fig.add_hline(
+            y=HEALTH_THRESHOLDS["WARNING"],
+            line_dash="dash",
+            line_color=ORANGE,
+            annotation_text=f"Warning > {HEALTH_THRESHOLDS['WARNING']}",
+            annotation_font=dict(color=ORANGE, family=FONT, size=10),
+        )
+
+        fig.update_layout(
+            **_dark_layout(
+                title="Engines by Remaining Useful Life",
+                xaxis_title="Engine",
+                yaxis_title="RUL (cycles)",
+                height=420,
+            )
+        )
+        st.plotly_chart(fig, use_container_width=True)
+
+
+# ---------------------------------------------------------------------------
+# Section 4: Operational Risk Assessment
+# ---------------------------------------------------------------------------
+
+def _render_risk_assessment(df: pd.DataFrame):
+    _section("Operational Risk Assessment")
+
+    col_left, col_right = st.columns(2)
+
+    # -- Scatter: cycle vs RUL colored by dispatch status --
+    with col_left:
+        fig = go.Figure()
+        for status, color in DISPATCH_COLORS.items():
+            subset = df[df["dispatch_status"] == status]
+            if subset.empty:
+                continue
+            fig.add_trace(
+                go.Scatter(
+                    x=subset["current_cycle"],
+                    y=subset["current_rul"],
+                    mode="markers",
+                    name=status,
+                    marker=dict(color=color, size=10, line=dict(width=1, color=BG)),
+                    text=[
+                        f"{r['label']}<br>"
+                        f"Cycle: {int(r['current_cycle'])}<br>"
+                        f"RUL: {r['current_rul']:.1f}<br>"
+                        f"Deg Rate: {r['degradation_rate']:.4f}"
+                        for _, r in subset.iterrows()
+                    ],
+                    hoverinfo="text",
+                )
+            )
+
+        fig.add_hline(
+            y=HEALTH_THRESHOLDS["WARNING"],
+            line_dash="dot",
+            line_color=ORANGE,
+            annotation_text="Warning Threshold",
+            annotation_font=dict(color=ORANGE, family=FONT, size=10),
+        )
+
+        fig.update_layout(
+            **_dark_layout(
+                title="Engine Cycle vs RUL (by Dispatch Status)",
+                xaxis_title="Current Cycle",
+                yaxis_title="RUL (cycles)",
+                height=430,
+            )
+        )
+        st.plotly_chart(fig, use_container_width=True)
+
+    # -- Bar chart: risk scores sorted highest to lowest --
+    with col_right:
+        risk_sorted = df.sort_values("risk_score", ascending=False)
+        bar_colors = [DISPATCH_COLORS.get(s, TEXT) for s in risk_sorted["dispatch_status"]]
+
+        fig = go.Figure(
+            data=[
+                go.Bar(
+                    x=risk_sorted["label"],
+                    y=risk_sorted["risk_score"],
+                    marker_color=bar_colors,
+                    text=risk_sorted["risk_score"].apply(lambda v: f"{v:.4f}"),
+                    textposition="outside",
+                    textfont=dict(color=TEXT, family=FONT, size=9),
+                )
+            ]
+        )
+
+        # Average risk line
+        avg_risk = df["risk_score"].mean()
+        fig.add_hline(
+            y=avg_risk,
+            line_dash="dash",
+            line_color=CYAN,
+            annotation_text=f"Fleet Avg: {avg_risk:.4f}",
+            annotation_font=dict(color=CYAN, family=FONT, size=10),
+        )
+
+        fig.update_layout(
+            **_dark_layout(
+                title="Operational Risk Score by Engine",
+                xaxis_title="Engine",
+                yaxis_title="Risk Score (deg_rate / RUL)",
+                height=430,
+            )
+        )
+        st.plotly_chart(fig, use_container_width=True)
+
+
+# ---------------------------------------------------------------------------
+# Section 5: Recommendations
+# ---------------------------------------------------------------------------
+
+def _render_recommendations(df: pd.DataFrame, dataset_type: str):
+    _section("Operational Recommendations")
+
+    total = len(df)
+    grounded = int((df["dispatch_status"] == "GROUNDED").sum())
+    restricted = int((df["dispatch_status"] == "RESTRICTED").sum())
+    cleared = int((df["dispatch_status"] == "CLEARED").sum())
+    readiness = (cleared + restricted) / total * 100 if total > 0 else 0.0
+    anomaly_count = int(df["anomaly_detected"].sum())
+    avg_rul = df["current_rul"].mean()
+
+    recommendations = []
+
+    # Grounded engines
+    if grounded > 0:
+        grounded_labels = ", ".join(
+            df.loc[df["dispatch_status"] == "GROUNDED", "label"].tolist()
+        )
+        recommendations.append(
+            {
+                "priority": "HIGH",
+                "color": RED,
+                "text": (
+                    f"{grounded} engine(s) grounded ({grounded_labels}) -- "
+                    f"schedule maintenance immediately to restore fleet capacity."
+                ),
+            }
+        )
+
+    # Restricted engines
+    if restricted > 0:
+        restricted_labels = ", ".join(
+            df.loc[df["dispatch_status"] == "RESTRICTED", "label"].tolist()
+        )
+        recommendations.append(
+            {
+                "priority": "MEDIUM",
+                "color": ORANGE,
+                "text": (
+                    f"{restricted} engine(s) restricted to short routes ({restricted_labels}) -- "
+                    f"plan preventive maintenance before they reach critical status."
+                ),
+            }
+        )
+
+    # Fleet readiness
+    if readiness < 100:
+        recommendations.append(
+            {
+                "priority": "MEDIUM",
+                "color": ORANGE,
+                "text": (
+                    f"Fleet readiness at {readiness:.1f}% -- "
+                    f"{grounded} engine(s) unavailable for dispatch."
+                ),
+            }
+        )
+
+    # Anomaly warnings
+    if anomaly_count > 0:
+        recommendations.append(
+            {
+                "priority": "HIGH",
+                "color": RED,
+                "text": (
+                    f"{anomaly_count} engine(s) showing anomalous sensor behavior -- "
+                    f"investigate sensor readings and consider pulling from service."
+                ),
+            }
+        )
+
+    # Low average RUL
+    if avg_rul < HEALTH_THRESHOLDS["HEALTHY"]:
+        recommendations.append(
+            {
+                "priority": "MEDIUM",
+                "color": ORANGE,
+                "text": (
+                    f"Fleet average RUL is {avg_rul:.1f} cycles, below the healthy threshold "
+                    f"of {HEALTH_THRESHOLDS['HEALTHY']} cycles -- consider scheduling fleet-wide "
+                    f"maintenance rotation."
+                ),
+            }
+        )
+
+    # High-risk engines (top degradation rates)
+    high_risk = df.nlargest(3, "risk_score")
+    top_risk_labels = ", ".join(high_risk["label"].tolist())
+    top_risk_val = high_risk["risk_score"].iloc[0] if len(high_risk) > 0 else 0
+    if top_risk_val > 0.01:
+        recommendations.append(
+            {
+                "priority": "MEDIUM",
+                "color": ORANGE,
+                "text": (
+                    f"Highest risk engines: {top_risk_labels} -- "
+                    f"prioritize monitoring and reduce operational load."
+                ),
+            }
+        )
+
+    # All clear
+    if not recommendations:
+        recommendations.append(
+            {
+                "priority": "INFO",
+                "color": GREEN,
+                "text": (
+                    "All engines cleared for dispatch. Fleet readiness at 100%. "
+                    "No immediate action required."
+                ),
+            }
+        )
+
+    # Render recommendation cards
+    for rec in recommendations:
+        st.markdown(
+            f'<div style="background:linear-gradient(180deg,#0f1923,#131f2e); '
+            f'border-left:4px solid {rec["color"]}; border:1px solid {GRID}; '
+            f'border-left:4px solid {rec["color"]}; border-radius:4px; '
+            f'padding:0.75rem 1rem; margin-bottom:0.5rem; font-family:{FONT};">'
+            f'<span style="color:{rec["color"]}; font-size:0.7rem; font-weight:bold; '
+            f'letter-spacing:1px;">[{rec["priority"]}]</span> '
+            f'<span style="color:{TEXT}; font-size:0.85rem;">{rec["text"]}</span>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Main page entry
+# ---------------------------------------------------------------------------
+
+def render(dashboard_data=None):
+    """Top-level render called by the page router.
+
+    Parameters
+    ----------
+    dashboard_data : dict, optional
+        Legacy parameter kept for router compatibility. All data is sourced
+        from real fleet session state.
+    """
+    st.markdown(
+        f'<h2 style="color:{CYAN}; font-family:{FONT}; letter-spacing:3px; '
+        f'margin-bottom:0;">FLIGHT OPERATIONS</h2>'
+        f'<p style="color:{TEXT}; font-family:{FONT}; font-size:0.85rem; '
+        f'margin-top:0;">Engine dispatch, fleet readiness, and operational risk</p>',
+        unsafe_allow_html=True,
+    )
+
+    # --- Resolve active dataset ------------------------------------------------
+    dataset_type = active_dataset()
+    if not dataset_type:
+        st.warning("No dataset selected. Please choose a dataset from the sidebar.")
+        st.stop()
+
+    if not has_fleet(dataset_type):
+        st.warning(
+            f"Fleet for {dataset_type} has not been initialized. "
+            "Go to the main page and click Initialize Fleet."
+        )
+        st.stop()
+
+    fleet = get_fleet(dataset_type)
+    if not fleet:
+        st.warning("Fleet is empty. Please initialize the fleet first.")
+        st.stop()
+
+    # --- Build DataFrame from real engine states --------------------------------
+    df = _build_fleet_df(fleet)
+    if df.empty:
+        st.warning("No engine data available in the fleet.")
+        st.stop()
+
+    # --- Render sections -------------------------------------------------------
+    _render_operations_summary(df, dataset_type)
+
+    _render_dispatch_board(df)
+
+    _render_readiness_charts(df)
+
+    _render_risk_assessment(df)
+
+    _render_recommendations(df, dataset_type)
+
+
+# ---------------------------------------------------------------------------
+# Page entry point (called when Streamlit loads this page)
+# ---------------------------------------------------------------------------
+render()
